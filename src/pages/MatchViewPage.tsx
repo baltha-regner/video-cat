@@ -1,0 +1,414 @@
+import { useMemo, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Clapperboard,
+  Compass,
+  ExternalLink,
+  FileText,
+  MapPin,
+  Play,
+  AlertTriangle,
+} from 'lucide-react';
+import { APP_CONFIG, getTeamById } from '../config';
+import { useMatches } from '../context/MatchContext';
+import { MatchStatsPanel } from '../components/MatchStatsPanel';
+import { ResultBadge } from '../components/ResultBadge';
+import { VideoPlayerPanel } from '../components/VideoPlayerPanel';
+import { CLIP_CATEGORIES, type AnalystNote, type ClipCategory, type VideoClip } from '../types';
+import { formatMatchDate, getMatchResult } from '../utils/stats';
+import { buildYouTubeWatchUrl, formatSeconds, isPlaceholderUrl } from '../utils/video';
+
+type ClipFilter = 'Todos' | ClipCategory;
+
+const CATEGORY_BADGE_STYLES: Record<ClipCategory, string> = {
+  Goles: 'border-[#22C55E]/40 bg-[#22C55E]/12 text-[#15803D]',
+  'Córner Corto': 'border-[#B91C1C]/40 bg-[#E11D2E]/15 text-[#991B1B]',
+  Ingresos: 'border-[#1A0B0D]/20 bg-[#1A0B0D]/8 text-[#1A0B0D]',
+  Salidas: 'border-indigo-500/30 bg-indigo-500/10 text-indigo-800',
+  Defensa: 'border-[#EF4444]/35 bg-[#EF4444]/10 text-[#B91C1C]',
+};
+
+const NOTE_STYLES: Record<
+  AnalystNote['type'],
+  { border: string; badge: string; label: string; icon: typeof CheckCircle2 }
+> = {
+  fortaleza: {
+    border: 'border-l-[#22C55E]',
+    badge: 'bg-[#22C55E]/12 text-[#15803D]',
+    label: 'Fortaleza',
+    icon: CheckCircle2,
+  },
+  clave: {
+    border: 'border-l-[#E11D2E]',
+    badge: 'bg-[#E11D2E]/15 text-[#991B1B]',
+    label: 'Clave táctica',
+    icon: Compass,
+  },
+  mejora: {
+    border: 'border-l-[#EF4444]',
+    badge: 'bg-[#EF4444]/12 text-[#B91C1C]',
+    label: 'A mejorar',
+    icon: AlertTriangle,
+  },
+};
+
+export function MatchViewPage() {
+  const { teamId, matchId } = useParams<{ teamId: string; matchId: string }>();
+  const { getMatchById } = useMatches();
+  const team = getTeamById(teamId);
+  const match = matchId ? getMatchById(matchId) : undefined;
+
+  const [selectedCategory, setSelectedCategory] = useState<ClipFilter>('Todos');
+  const [activeClip, setActiveClip] = useState<VideoClip | null>(null);
+  const playerContainerRef = useRef<HTMLDivElement>(null);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { Todos: match?.clips.length ?? 0 };
+    for (const cat of CLIP_CATEGORIES) counts[cat] = 0;
+    if (match) {
+      for (const clip of match.clips) {
+        counts[clip.category] = (counts[clip.category] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [match]);
+
+  const visibleClips = useMemo(() => {
+    if (!match) return [];
+    if (selectedCategory === 'Todos') return match.clips;
+    return match.clips.filter((c) => c.category === selectedCategory);
+  }, [match, selectedCategory]);
+
+  if (!team || !match) {
+    return (
+      <main className="mx-auto max-w-4xl px-4 py-12 text-center">
+        <div className="bp-panel rounded-xl p-8">
+          <p className="font-mono-tech text-xs uppercase text-[#EF4444]">Error 404</p>
+          <h1 className="mt-2 text-xl font-bold text-[#1A0B0D]">Partido no encontrado</h1>
+          <p className="mt-2 text-sm text-[#2A1518]/65">
+            Verificá el enlace o regresá al tablero del equipo.
+          </p>
+          <Link
+            to={team ? `/equipo/${team.id}` : '/'}
+            className="mt-5 inline-flex items-center gap-1.5 rounded-md bg-[#1A0B0D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3A1519]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Volver
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  const result = getMatchResult(match);
+
+  const handleSelectClip = (clip: VideoClip) => {
+    setActiveClip(clip);
+    // On mobile, scroll smoothly up to the embedded video player
+    if (window.innerWidth < 1024 && playerContainerRef.current) {
+      playerContainerRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  return (
+    <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-7">
+      {/* Back navigation */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <Link
+          to={`/equipo/${team.id}`}
+          className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D]/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#1A0B0D] transition-colors hover:border-[#1A0B0D]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Volver a {team.shortName}
+        </Link>
+
+        <span className="font-mono-tech text-[11px] text-[#2A1518]/55">ID: {match.id}</span>
+      </div>
+
+      {/* Match Header / Scoreboard Banner */}
+      <section className="bp-panel relative overflow-hidden rounded-xl p-4 sm:p-6">
+        <div className="absolute inset-x-0 top-0 h-1 bg-[#1A0B0D]" />
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 font-mono-tech text-[11px] text-[#2A1518]/65">
+              <span className="rounded bg-[#1A0B0D] px-2 py-0.5 font-bold text-[#FF7A82]">
+                {team.name}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="h-3 w-3" />
+                {formatMatchDate(match.date)}
+              </span>
+              <span>·</span>
+              <span>
+                {match.tournament} ({match.round})
+              </span>
+              {match.venue && (
+                <>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3 w-3" />
+                    {match.venue} ({match.venueType})
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <h1 className="text-xl font-extrabold tracking-tight text-[#1A0B0D] sm:text-2xl lg:text-3xl">
+                {APP_CONFIG.clubShort}{' '}
+                <span className="mx-1.5 rounded-md border border-[#1A0B0D]/15 bg-[#F8FAFC] px-2.5 py-0.5 font-mono-tech text-2xl font-extrabold text-[#1A0B0D] sm:text-3xl">
+                  {match.score.cat} - {match.score.rival}
+                </span>{' '}
+                {match.opponent}
+              </h1>
+              <ResultBadge result={result} />
+            </div>
+          </div>
+
+          {/* Quick Quarter Summary Chips */}
+          <div className="flex flex-wrap items-center gap-1.5 font-mono-tech">
+            {match.quarters.map((q) => (
+              <div
+                key={q.quarter}
+                className="rounded-md border border-[#1A0B0D]/12 bg-[#F8FAFC] px-2.5 py-1.5 text-center"
+              >
+                <span className="block text-[9px] font-semibold uppercase text-[#2A1518]/50">
+                  {q.quarter}
+                </span>
+                <span className="text-xs font-bold text-[#1A0B0D]">
+                  {q.cat}-{q.rival}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Main Two-Column Content */}
+      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+        {/* Left Column: Video + Stats + Analyst Notes */}
+        <div className="space-y-5 lg:col-span-7 xl:col-span-8">
+          <div ref={playerContainerRef} className="scroll-mt-20">
+            <VideoPlayerPanel
+              match={match}
+              activeClip={activeClip}
+              onClearActiveClip={() => setActiveClip(null)}
+            />
+          </div>
+
+          <MatchStatsPanel match={match} />
+
+          {/* Analyst Notes */}
+          <section className="bp-panel overflow-hidden rounded-lg">
+            <div className="flex items-center justify-between border-b border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded border border-[#1A0B0D]/15 bg-[#1A0B0D] text-[#FF7A82]">
+                  <FileText className="h-3.5 w-3.5" />
+                </span>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
+                  Notas del Analista
+                </h2>
+              </div>
+              {match.analyst && (
+                <span className="font-mono-tech text-[11px] text-[#2A1518]/60">
+                  {match.analyst}
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-3 p-4 sm:p-5">
+              {match.analystNotes.length === 0 ? (
+                <p className="text-xs text-[#2A1518]/60">
+                  Sin conclusiones cargadas para este partido.
+                </p>
+              ) : (
+                match.analystNotes.map((note, idx) => {
+                  const style = NOTE_STYLES[note.type];
+                  const Icon = style.icon;
+                  return (
+                    <article
+                      key={`${note.title}-${idx}`}
+                      className={`rounded-md border border-[#1A0B0D]/10 border-l-4 ${style.border} bg-[#F8FAFC] p-3.5`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono-tech text-[10px] font-semibold uppercase tracking-wide ${style.badge}`}
+                        >
+                          <Icon className="h-3 w-3" />
+                          {style.label}
+                        </span>
+                        <h3 className="text-sm font-bold text-[#1A0B0D]">{note.title}</h3>
+                      </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#2A1518]/80 sm:text-sm">
+                        {note.body}
+                      </p>
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Right Column: Filterable Clips / Tags Index */}
+        <aside className="lg:sticky lg:top-20 lg:col-span-5 xl:col-span-4">
+          <section className="bp-panel overflow-hidden rounded-lg">
+            <div className="border-b border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded border border-[#1A0B0D]/15 bg-[#1A0B0D] text-[#FF7A82]">
+                    <Clapperboard className="h-3.5 w-3.5" />
+                  </span>
+                  <div>
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
+                      Índice de Clips y Etiquetas
+                    </h2>
+                    <p className="text-[11px] text-[#2A1518]/60">
+                      Tocá una jugada para saltar al timestamp
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded bg-[#1A0B0D] px-2 py-0.5 font-mono-tech text-xs font-bold text-[#FF7A82]">
+                  {visibleClips.length}
+                </span>
+              </div>
+
+              {/* Category Filter Pills */}
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {(['Todos', ...CLIP_CATEGORIES] as const).map((cat) => {
+                  const active = selectedCategory === cat;
+                  const count = categoryCounts[cat] ?? 0;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat)}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                        active
+                          ? 'border-[#1A0B0D] bg-[#1A0B0D] text-white'
+                          : 'border-[#1A0B0D]/15 bg-white text-[#2A1518]/75 hover:border-[#1A0B0D]/45 hover:text-[#1A0B0D]'
+                      }`}
+                    >
+                      <span>{cat}</span>
+                      <span
+                        className={`font-mono-tech text-[10px] ${
+                          active ? 'text-[#FF7A82]' : 'text-[#2A1518]/45'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Clip List */}
+            <div className="divide-y divide-[#1A0B0D]/10 lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto">
+              {visibleClips.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[#2A1518]/60">
+                  No hay clips etiquetados en la categoría <strong>{selectedCategory}</strong>.
+                </div>
+              ) : (
+                visibleClips.map((clip) => {
+                  const isActive = activeClip?.id === clip.id;
+                  const clipExternalUrl =
+                    clip.driveUrl ||
+                    buildYouTubeWatchUrl(
+                      clip.youtubeUrl ?? match.video.youtubeUrl,
+                      clip.timestampSeconds
+                    );
+                  const clipIsPlaceholder = isPlaceholderUrl(clipExternalUrl ?? undefined);
+
+                  return (
+                    <div
+                      key={clip.id}
+                      className={`transition-colors ${
+                        isActive ? 'bg-[#E11D2E]/12' : 'bg-white hover:bg-[#F8FAFC]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSelectClip(clip)}
+                        className="w-full p-3.5 text-left focus:outline-none cursor-pointer"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono-tech text-[11px] font-bold ${
+                                isActive
+                                  ? 'bg-[#1A0B0D] text-[#FF7A82]'
+                                  : 'bg-[#1A0B0D]/8 text-[#1A0B0D]'
+                              }`}
+                            >
+                              <Play className="h-2.5 w-2.5 fill-current" />
+                              {clip.quarter} · {clip.matchClock}
+                            </span>
+
+                            <span
+                              className={`rounded border px-1.5 py-0.5 font-mono-tech text-[10px] font-semibold ${CATEGORY_BADGE_STYLES[clip.category]}`}
+                            >
+                              {clip.category}
+                            </span>
+                          </div>
+
+                          <span className="shrink-0 font-mono-tech text-[10px] text-[#2A1518]/50">
+                            ?t={formatSeconds(clip.timestampSeconds)}
+                          </span>
+                        </div>
+
+                        <h3 className="mt-2 text-xs font-bold leading-snug text-[#1A0B0D] sm:text-sm">
+                          {clip.title}
+                        </h3>
+
+                        {clip.note && (
+                          <p className="mt-1 text-xs leading-relaxed text-[#2A1518]/70">
+                            {clip.note}
+                          </p>
+                        )}
+
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          {clip.outcome && (
+                            <span className="rounded bg-[#F8FAFC] px-1.5 py-0.5 border border-[#1A0B0D]/12 font-mono-tech text-[10px] font-semibold text-[#1A0B0D]">
+                              {clip.outcome}
+                            </span>
+                          )}
+                          {clip.players?.map((player) => (
+                            <span
+                              key={player}
+                              className="font-mono-tech text-[10px] text-[#2A1518]/60"
+                            >
+                              {player}
+                            </span>
+                          ))}
+                        </div>
+                      </button>
+
+                      {/* External quick link row */}
+                      {clipExternalUrl && !clipIsPlaceholder && (
+                        <div className="flex justify-end px-3.5 pb-2.5">
+                          <a
+                            href={clipExternalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-mono-tech text-[10px] font-semibold text-[#B91C1C] hover:underline"
+                          >
+                            Abrir jugada (?t={clip.timestampSeconds}s)
+                            <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        </aside>
+      </div>
+    </main>
+  );
+}

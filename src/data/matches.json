@@ -1,0 +1,497 @@
+[
+  {
+    "id": "cat-pdb-2026-f04",
+    "teamId": "primera-damas-blanca",
+    "date": "2026-04-18",
+    "tournament": "Torneo Oficial Damas A",
+    "round": "Fecha 4",
+    "opponent": "Jockey Club Córdoba",
+    "opponentShort": "JCC",
+    "venueType": "Local",
+    "venue": "Cancha Sintética CAT",
+    "score": {
+      "cat": 3,
+      "rival": 1
+    },
+    "quarters": [
+      { "quarter": "Q1", "cat": 1, "rival": 0 },
+      { "quarter": "Q2", "cat": 0, "rival": 1 },
+      { "quarter": "Q3", "cat": 1, "rival": 0 },
+      { "quarter": "Q4", "cat": 1, "rival": 0 }
+    ],
+    "stats": {
+      "cat": {
+        "circleEntries": 22,
+        "shotsOnGoal": 11,
+        "penaltyCorners": { "converted": 2, "total": 6 },
+        "possessionPct": 56,
+        "recoveries": 19,
+        "cards": { "green": 1, "yellow": 0, "red": 0 }
+      },
+      "rival": {
+        "circleEntries": 14,
+        "shotsOnGoal": 6,
+        "penaltyCorners": { "converted": 0, "total": 4 },
+        "possessionPct": 44,
+        "recoveries": 13,
+        "cards": { "green": 2, "yellow": 1, "red": 0 }
+      }
+    },
+    "video": {
+      "youtubeUrl": "https://www.youtube.com/watch?v=REEMPLAZAR_VIDEO_PDB_F04",
+      "youtubePlaylistUrl": "https://www.youtube.com/playlist?list=REEMPLAZAR_PLAYLIST_PDB_F04",
+      "driveFolderUrl": "https://drive.google.com/drive/folders/REEMPLAZAR_CARPETA_DRIVE_PDB_F04",
+      "label": "Cámara Táctica Alta · Partido Completo + Recortes"
+    },
+    "clips": [
+      {
+        "id": "clip-pdb-f04-01",
+        "title": "Gol 1-0: Desvío en primer palo tras desborde por derecha",
+        "category": "Goles",
+        "quarter": "Q1",
+        "matchClock": "06:18",
+        "timestampSeconds": 378,
+        "outcome": "Gol jugada",
+        "players": ["#9 M. Gómez", "#14 L. Ferreyra"],
+        "note": "Cambio de ritmo en 25 yardas y centro rasante al primer palo."
+      },
+      {
+        "id": "clip-pdb-f04-02",
+        "title": "Salida limpia desde el fondo rompiendo presión 3-3-3-1",
+        "category": "Salidas",
+        "quarter": "Q1",
+        "matchClock": "12:04",
+        "timestampSeconds": 724,
+        "outcome": "Progresión exitosa",
+        "players": ["#4 C. Pereyra", "#8 S. Romero"],
+        "note": "Pase diagonal a volante interno liberado por banda izquierda."
+      },
+      {
+        "id": "clip-pdb-f04-03",
+        "title": "Defensa de córner corto rival: salida rápida del primer corredor",
+        "category": "Defensa",
+        "quarter": "Q2",
+        "matchClock": "09:35",
+        "timestampSeconds": 1475,
+        "outcome": "Bloqueo efectivo",
+        "players": ["#5 V. Paz", "#1 A. Morales"],
+        "note": "Primer corredor cierra ángulo de arrastrada directa."
+      },
+      {
+        "id": "clip-pdb-f04-04",
+        "title": "Gol 2-1: Córner corto — arrastrada cruzada al ángulo bajo",
+        "category": "Córner Corto",
+        "quarter": "Q3",
+        "matchClock": "04:50",
+        "timestampSeconds": 2090,
+        "outcome": "Gol CC (1/4)",
+        "players": ["#10 J. Navarro", "#7 R. Bustos"],
+        "note": "Ejecución limpia de servidora y parada firme en batería 1."
+      },
+      {
+        "id": "clip-pdb-f04-05",
+        "title": "Ingreso al área por eje central y pie forzado",
+        "category": "Ingresos",
+        "quarter": "Q3",
+        "matchClock": "11:22",
+        "timestampSeconds": 2482,
+        "outcome": "Córner Corto a favor",
+        "players": ["#14 L. Ferreyra"],
+        "note": "Recepción orientada entre líneas atacando el punto penal."
+      },
+      {
+        "id": "clip-pdb-f04-06",
+        "title": "Gol 3-1: Variante de córner corto con descarga a segunda batería",
+        "category": "Córner Corto",
+        "quarter": "Q4",
+        "matchClock": "10:15",
+        "timestampSeconds": 3315,
+        "outcome": "Gol CC (2/6)",
+        "players": ["#10 J. Navarro", "#11 F. Díaz"],
+        "note": "Engaño de arrastrada directa y descarga rápida a la derecha."
+      }
+    ],
+    "analystNotes": [
+      {
+        "type": "fortaleza",
+        "title": "Dominio territorial en Q3 y Q4",
+        "body": "Tras ajustar la altura de la presión en el entretiempo, CAT sumó 13 de sus 22 ingresos al área en la segunda mitad y limitó al rival a solo 4 entradas en los últimos 30 minutos."
+      },
+      {
+        "type": "clave",
+        "title": "Efectividad de Córner Corto (33%)",
+        "body": "Se convirtieron 2 de 6 cortos ejecutados. La variante hacia la segunda batería desarmó la marca zonal rival; mantener este recurso para partidos cerrados."
+      },
+      {
+        "type": "mejora",
+        "title": "Transición defensiva tras pérdida en 50 yardas",
+        "body": "El gol rival en Q2 llegó por una pérdida en zona central sin cobertura del volante de contención. Reforzar el repliegue de los internos al perder la bocha."
+      }
+    ],
+    "analyst": "Área Videoanálisis CAT",
+    "cortestatsVersion": "2.4"
+  },
+  {
+    "id": "cat-pdb-2026-f03",
+    "teamId": "primera-damas-blanca",
+    "date": "2026-04-11",
+    "tournament": "Torneo Oficial Damas A",
+    "round": "Fecha 3",
+    "opponent": "La Tablada",
+    "opponentShort": "TAB",
+    "venueType": "Visitante",
+    "venue": "El Bosque — Cancha 1",
+    "score": {
+      "cat": 2,
+      "rival": 2
+    },
+    "quarters": [
+      { "quarter": "Q1", "cat": 0, "rival": 1 },
+      { "quarter": "Q2", "cat": 1, "rival": 0 },
+      { "quarter": "Q3", "cat": 1, "rival": 1 },
+      { "quarter": "Q4", "cat": 0, "rival": 0 }
+    ],
+    "stats": {
+      "cat": {
+        "circleEntries": 18,
+        "shotsOnGoal": 8,
+        "penaltyCorners": { "converted": 1, "total": 4 },
+        "possessionPct": 49,
+        "recoveries": 21,
+        "cards": { "green": 2, "yellow": 0, "red": 0 }
+      },
+      "rival": {
+        "circleEntries": 19,
+        "shotsOnGoal": 9,
+        "penaltyCorners": { "converted": 1, "total": 5 },
+        "possessionPct": 51,
+        "recoveries": 18,
+        "cards": { "green": 1, "yellow": 0, "red": 0 }
+      }
+    },
+    "video": {
+      "youtubeUrl": "https://www.youtube.com/watch?v=REEMPLAZAR_VIDEO_PDB_F03",
+      "youtubePlaylistUrl": "https://www.youtube.com/playlist?list=REEMPLAZAR_PLAYLIST_PDB_F03",
+      "driveFolderUrl": "https://drive.google.com/drive/folders/REEMPLAZAR_CARPETA_DRIVE_PDB_F03",
+      "label": "Cámara Táctica · Visitante El Bosque"
+    },
+    "clips": [
+      {
+        "id": "clip-pdb-f03-01",
+        "title": "Gol 1-1: Recuperación alta y definición de revés",
+        "category": "Goles",
+        "quarter": "Q2",
+        "matchClock": "05:12",
+        "timestampSeconds": 1212,
+        "outcome": "Gol jugada",
+        "players": ["#9 M. Gómez", "#11 F. Díaz"],
+        "note": "Quita limpia en salida rival y definición cruzada al segundo palo."
+      },
+      {
+        "id": "clip-pdb-f03-02",
+        "title": "Ingreso vertical por banda derecha con pared corta",
+        "category": "Ingresos",
+        "quarter": "Q2",
+        "matchClock": "13:40",
+        "timestampSeconds": 1720,
+        "outcome": "Atajada arquera",
+        "players": ["#14 L. Ferreyra", "#8 S. Romero"],
+        "note": "Buena descarga al espacio tras atraer doble marca."
+      },
+      {
+        "id": "clip-pdb-f03-03",
+        "title": "Gol 2-1: Córner corto — rebote capturado en el punto penal",
+        "category": "Córner Corto",
+        "quarter": "Q3",
+        "matchClock": "07:05",
+        "timestampSeconds": 2225,
+        "outcome": "Gol CC (1/3)",
+        "players": ["#10 J. Navarro", "#9 M. Gómez"],
+        "note": "Excelente lectura de rebote corto tras atajada inicial."
+      },
+      {
+        "id": "clip-pdb-f03-04",
+        "title": "Salida bajo presión alta utilizando pase aéreo controlado",
+        "category": "Salidas",
+        "quarter": "Q3",
+        "matchClock": "12:18",
+        "timestampSeconds": 2538,
+        "outcome": "Cambio de frente",
+        "players": ["#4 C. Pereyra"],
+        "note": "Descomprime presión sobre banda derecha encontrando a la lateral izquierda sola."
+      },
+      {
+        "id": "clip-pdb-f03-05",
+        "title": "Bloqueo defensivo en bloque medio los últimos 5 minutos",
+        "category": "Defensa",
+        "quarter": "Q4",
+        "matchClock": "11:50",
+        "timestampSeconds": 3410,
+        "outcome": "Sin remate rival",
+        "players": ["#5 V. Paz", "#3 M. Cabrera"],
+        "note": "Basculación ordenada cerrando pases interiores hacia el área."
+      }
+    ],
+    "analystNotes": [
+      {
+        "type": "fortaleza",
+        "title": "Presión alta sostenida con 21 recuperaciones",
+        "body": "El bloque de delanteras generó 7 pérdidas forzadas del rival dentro de su propia zona de 25 yardas, origen directo del primer gol."
+      },
+      {
+        "type": "mejora",
+        "title": "Disciplina en zona de 25 propia",
+        "body": "Se concedieron 5 córner cortos evitables por faltas de palo en el borde del área. Trabajar perfil defensivo y distancia de quite."
+      },
+      {
+        "type": "clave",
+        "title": "Paridad en Q4: faltó claridad en el último pase",
+        "body": "En los últimos 10 minutos CAT tuvo 4 ingresos limpios pero solo 1 tiro efectivo al arco. Mejorar toma de decisión en superioridad 3v2."
+      }
+    ],
+    "analyst": "Área Videoanálisis CAT",
+    "cortestatsVersion": "2.4"
+  },
+  {
+    "id": "cat-pdr-2026-f04",
+    "teamId": "primera-damas-roja",
+    "date": "2026-04-18",
+    "tournament": "Torneo Oficial Damas B1",
+    "round": "Fecha 4",
+    "opponent": "Universitario \"B\"",
+    "opponentShort": "UNI",
+    "venueType": "Local",
+    "venue": "Cancha Sintética CAT",
+    "score": {
+      "cat": 4,
+      "rival": 0
+    },
+    "quarters": [
+      { "quarter": "Q1", "cat": 1, "rival": 0 },
+      { "quarter": "Q2", "cat": 2, "rival": 0 },
+      { "quarter": "Q3", "cat": 1, "rival": 0 },
+      { "quarter": "Q4", "cat": 0, "rival": 0 }
+    ],
+    "stats": {
+      "cat": {
+        "circleEntries": 26,
+        "shotsOnGoal": 14,
+        "penaltyCorners": { "converted": 2, "total": 5 },
+        "possessionPct": 62,
+        "recoveries": 24,
+        "cards": { "green": 0, "yellow": 0, "red": 0 }
+      },
+      "rival": {
+        "circleEntries": 9,
+        "shotsOnGoal": 4,
+        "penaltyCorners": { "converted": 0, "total": 2 },
+        "possessionPct": 38,
+        "recoveries": 11,
+        "cards": { "green": 1, "yellow": 0, "red": 0 }
+      }
+    },
+    "video": {
+      "youtubeUrl": "https://www.youtube.com/watch?v=REEMPLAZAR_VIDEO_PDR_F04",
+      "youtubePlaylistUrl": "https://www.youtube.com/playlist?list=REEMPLAZAR_PLAYLIST_PDR_F04",
+      "driveFolderUrl": "https://drive.google.com/drive/folders/REEMPLAZAR_CARPETA_DRIVE_PDR_F04",
+      "label": "Partido Completo · Damas Roja"
+    },
+    "clips": [
+      {
+        "id": "clip-pdr-f04-01",
+        "title": "Gol 1-0: Jugada asociada por izquierda y push al segundo palo",
+        "category": "Goles",
+        "quarter": "Q1",
+        "matchClock": "08:25",
+        "timestampSeconds": 505,
+        "outcome": "Gol jugada",
+        "players": ["#17 P. Sosa", "#22 A. Luna"],
+        "note": "Triangulación rápida en banda y diagonal libre al área."
+      },
+      {
+        "id": "clip-pdr-f04-02",
+        "title": "Gol 2-0: Córner corto — barrida directa pegada a la tabla",
+        "category": "Córner Corto",
+        "quarter": "Q2",
+        "matchClock": "03:44",
+        "timestampSeconds": 1124,
+        "outcome": "Gol CC (1/2)",
+        "players": ["#6 E. Ríos"],
+        "note": "Velocidad de ejecución desde la parada en menos de 1.8 segundos."
+      },
+      {
+        "id": "clip-pdr-f04-03",
+        "title": "Salida rápida en 4 toques desde 16 yardas hasta círculo rival",
+        "category": "Salidas",
+        "quarter": "Q2",
+        "matchClock": "10:12",
+        "timestampSeconds": 1512,
+        "outcome": "Gol jugada (3-0)",
+        "players": ["#2 L. Molina", "#15 T. Vera", "#17 P. Sosa"],
+        "note": "Verticalidad pura aprovechando el desorden del retroceso rival."
+      },
+      {
+        "id": "clip-pdr-f04-04",
+        "title": "Gol 4-0: Córner corto — desvío en el punto penal",
+        "category": "Córner Corto",
+        "quarter": "Q3",
+        "matchClock": "06:30",
+        "timestampSeconds": 2190,
+        "outcome": "Gol CC (2/4)",
+        "players": ["#6 E. Ríos", "#22 A. Luna"],
+        "note": "Búsqueda directa de la desviadora en el eje central."
+      },
+      {
+        "id": "clip-pdr-f04-05",
+        "title": "Cierre defensivo y cobertura de línea de fondo en inferioridad",
+        "category": "Defensa",
+        "quarter": "Q4",
+        "matchClock": "09:15",
+        "timestampSeconds": 3255,
+        "outcome": "Valla invicta",
+        "players": ["#2 L. Molina", "#1 M. Herrera"],
+        "note": "Temporización correcta sin cometer infracción dentro del círculo."
+      }
+    ],
+    "analystNotes": [
+      {
+        "type": "fortaleza",
+        "title": "Contundencia en áreas: 40% en Córner Corto y valla invicta",
+        "body": "El equipo combinó alto volumen ofensivo (26 ingresos, 14 tiros) con solidez total atrás, permitiendo apenas 2 córner cortos en todo el partido."
+      },
+      {
+        "type": "clave",
+        "title": "Ritmo de circulación de banda a banda",
+        "body": "Los cambios de orientación desde la línea de 4 abrieron constantemente el callejón izquierdo, por donde se generaron el 65% de los ingresos."
+      },
+      {
+        "type": "mejora",
+        "title": "Gestión del ritmo en el último cuarto",
+        "body": "Con el 4-0 a favor se aceleraron ataques innecesarios. Practicar posesión larga para enfriar cierres de partido."
+      }
+    ],
+    "analyst": "Área Videoanálisis CAT",
+    "cortestatsVersion": "2.4"
+  },
+  {
+    "id": "cat-pdr-2026-p02",
+    "teamId": "primera-damas-roja",
+    "date": "2026-03-28",
+    "tournament": "Torneo Preparación",
+    "round": "Fecha 2",
+    "opponent": "Córdoba Athletic \"B\"",
+    "opponentShort": "CAC",
+    "venueType": "Visitante",
+    "venue": "Anexo Barrio Jardín",
+    "score": {
+      "cat": 1,
+      "rival": 2
+    },
+    "quarters": [
+      { "quarter": "Q1", "cat": 0, "rival": 1 },
+      { "quarter": "Q2", "cat": 1, "rival": 0 },
+      { "quarter": "Q3", "cat": 0, "rival": 1 },
+      { "quarter": "Q4", "cat": 0, "rival": 0 }
+    ],
+    "stats": {
+      "cat": {
+        "circleEntries": 15,
+        "shotsOnGoal": 6,
+        "penaltyCorners": { "converted": 0, "total": 4 },
+        "possessionPct": 47,
+        "recoveries": 16,
+        "cards": { "green": 1, "yellow": 1, "red": 0 }
+      },
+      "rival": {
+        "circleEntries": 17,
+        "shotsOnGoal": 9,
+        "penaltyCorners": { "converted": 1, "total": 3 },
+        "possessionPct": 53,
+        "recoveries": 19,
+        "cards": { "green": 1, "yellow": 0, "red": 0 }
+      }
+    },
+    "video": {
+      "youtubeUrl": "https://www.youtube.com/watch?v=REEMPLAZAR_VIDEO_PDR_P02",
+      "youtubePlaylistUrl": "https://www.youtube.com/playlist?list=REEMPLAZAR_PLAYLIST_PDR_P02",
+      "driveFolderUrl": "https://drive.google.com/drive/folders/REEMPLAZAR_CARPETA_DRIVE_PDR_P02",
+      "label": "Cámara Táctica · Torneo Preparación"
+    },
+    "clips": [
+      {
+        "id": "clip-pdr-p02-01",
+        "title": "Gol 1-1: Presión en salida y definición al primer palo",
+        "category": "Goles",
+        "quarter": "Q2",
+        "matchClock": "04:18",
+        "timestampSeconds": 1158,
+        "outcome": "Gol jugada",
+        "players": ["#17 P. Sosa"],
+        "note": "Anticipo limpio sobre el pase a la lateral y resolución en un tiempo."
+      },
+      {
+        "id": "clip-pdr-p02-02",
+        "title": "Córner corto ofensivo desviado por arriba del travesaño",
+        "category": "Córner Corto",
+        "quarter": "Q2",
+        "matchClock": "12:05",
+        "timestampSeconds": 1625,
+        "outcome": "Sin conversión (0/2)",
+        "players": ["#6 E. Ríos"],
+        "note": "Parada imprecisa obligó a ajustar el paso antes de la pegada."
+      },
+      {
+        "id": "clip-pdr-p02-03",
+        "title": "Ingreso al área tras conducción individual en diagonal",
+        "category": "Ingresos",
+        "quarter": "Q3",
+        "matchClock": "08:50",
+        "timestampSeconds": 2330,
+        "outcome": "Tiro bloqueado",
+        "players": ["#15 T. Vera"],
+        "note": "Buena ruptura de primera línea; opción de descarga libre por derecha."
+      },
+      {
+        "id": "clip-pdr-p02-04",
+        "title": "Salida comprometida por centro ante marca hombre a hombre",
+        "category": "Salidas",
+        "quarter": "Q3",
+        "matchClock": "13:10",
+        "timestampSeconds": 2590,
+        "outcome": "Pérdida peligrosa",
+        "players": ["#2 L. Molina"],
+        "note": "Evitar pase interior sin apoyo de frente cuando el rival presiona alto."
+      },
+      {
+        "id": "clip-pdr-p02-05",
+        "title": "Defensa en inferioridad numérica tras tarjeta amarilla",
+        "category": "Defensa",
+        "quarter": "Q4",
+        "matchClock": "06:40",
+        "timestampSeconds": 3100,
+        "outcome": "Recuperación",
+        "players": ["#4 B. Quiroga", "#1 M. Herrera"],
+        "note": "Buena estructura 4-3-2 cerrando líneas de pase interiores."
+      }
+    ],
+    "analystNotes": [
+      {
+        "type": "mejora",
+        "title": "Córner corto ofensivo sin conversión (0/4)",
+        "body": "Tres de las cuatro ejecuciones tuvieron paradas ligeramente largas, restando potencia al remate. Priorizar mecánica servidora–paradora en la semana."
+      },
+      {
+        "type": "mejora",
+        "title": "Pérdidas en salida por carril central",
+        "body": "El rival buscó encerrar el primer pase hacia adentro; necesitamos mayor amplitud de las laterales y apoyos más claros sobre banda."
+      },
+      {
+        "type": "fortaleza",
+        "title": "Respuesta competitiva en Q4",
+        "body": "Pese a la desventaja y 5 minutos con una jugadora menos, el equipo sostuvo orden defensivo y generó 5 ingresos en el último parcial."
+      }
+    ],
+    "analyst": "Área Videoanálisis CAT",
+    "cortestatsVersion": "2.4"
+  }
+]
