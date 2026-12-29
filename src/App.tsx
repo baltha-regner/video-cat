@@ -6,6 +6,8 @@ import { ImportModal } from './components/ImportModal';
 import { LandingPage } from './pages/LandingPage';
 import { TeamDashboardPage } from './pages/TeamDashboardPage';
 import { MatchViewPage } from './pages/MatchViewPage';
+import { AdminPage } from './pages/AdminPage';
+import { MatchEditorPage } from './pages/MatchEditorPage';
 
 function Footer() {
   return (
@@ -34,6 +36,10 @@ export function App() {
               <Route path="/" element={<LandingPage />} />
               <Route path="/equipo/:teamId" element={<TeamDashboardPage />} />
               <Route path="/equipo/:teamId/partido/:matchId" element={<MatchViewPage />} />
+              <Route path="/admin" element={<AdminPage />} />
+              <Route path="/admin/nuevo" element={<MatchEditorPage />} />
+              <Route path="/admin/nuevo/:teamId" element={<MatchEditorPage />} />
+              <Route path="/admin/editar/:matchId" element={<MatchEditorPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </div>

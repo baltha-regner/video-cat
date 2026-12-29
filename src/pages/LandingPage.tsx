@@ -6,6 +6,7 @@ import {
   Database,
   Film,
   Layers,
+  LayoutList,
   Upload,
 } from 'lucide-react';
 import { APP_CONFIG } from '../config';
@@ -118,14 +119,23 @@ export function LandingPage() {
           </div>
 
           {analystMode && (
-            <button
-              type="button"
-              onClick={() => openImportModal()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#B91C1C] bg-[#1A0B0D] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3A1519] cursor-pointer"
-            >
-              <Upload className="h-3.5 w-3.5 text-[#FF7A82]" />
-              Importar partido CorteStats (JSON)
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/admin"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-3 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C]"
+              >
+                <LayoutList className="h-3.5 w-3.5" />
+                Gestionar partidos
+              </Link>
+              <button
+                type="button"
+                onClick={() => openImportModal()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#B91C1C] bg-[#1A0B0D] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3A1519] cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5 text-[#FF7A82]" />
+                Importar partido CorteStats (JSON)
+              </button>
+            </div>
           )}
         </div>
 

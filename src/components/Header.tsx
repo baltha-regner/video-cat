@@ -1,5 +1,5 @@
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ChevronRight, SlidersHorizontal, Upload, Download } from 'lucide-react';
+import { ChevronRight, SlidersHorizontal, Upload, Download, LayoutList } from 'lucide-react';
 import { APP_CONFIG, getTeamById } from '../config';
 import { useMatches } from '../context/MatchContext';
 import type { TeamId } from '../types';
@@ -14,6 +14,7 @@ export function Header() {
     openImportModal,
     exportAllMatchesJson,
     localMatchCount,
+    hasUnsavedChanges,
   } = useMatches();
 
   const isHome = location.pathname === '/';
@@ -69,6 +70,19 @@ export function Header() {
         <div className="flex shrink-0 items-center gap-2">
           {analystMode && (
             <>
+              <Link
+                to="/admin"
+                className="relative inline-flex items-center gap-1.5 rounded-md border border-[#E11D2E] bg-[#E11D2E] px-2.5 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C]"
+              >
+                <LayoutList className="h-3.5 w-3.5" />
+                <span>Gestionar</span>
+                {hasUnsavedChanges && (
+                  <span
+                    title="Cambios sin publicar"
+                    className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-amber-400"
+                  />
+                )}
+              </Link>
               <button
                 type="button"
                 onClick={() => openImportModal(currentTeam?.id as TeamId | undefined)}
@@ -93,7 +107,7 @@ export function Header() {
           <button
             type="button"
             onClick={toggleAnalystMode}
-            title="Activar/desactivar Modo Analista (importar JSON de CorteStats)"
+            title="Activar/desactivar Modo Analista (gestionar partidos y publicar)"
             className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
               analystMode
                 ? 'border-[#E11D2E] bg-[#E11D2E]/15 text-[#1A0B0D] font-semibold'
@@ -102,9 +116,9 @@ export function Header() {
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Modo Analista</span>
-            {localMatchCount > 0 && (
-              <span className="rounded bg-[#1A0B0D] px-1.5 py-0.2 font-mono-tech text-[10px] font-semibold text-[#FF7A82]">
-                +{localMatchCount}
+            {hasUnsavedChanges && (
+              <span className="rounded bg-[#E11D2E] px-1.5 py-0.5 font-mono-tech text-[10px] font-bold text-white">
+                {localMatchCount > 0 ? `${localMatchCount} borrador` : 'Borrador'}
               </span>
             )}
           </button>

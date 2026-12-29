@@ -9,9 +9,11 @@ import {
   Download,
   Filter,
   FolderOpen,
+  LayoutList,
+  Pencil,
+  Plus,
   Search,
   Target,
-  Trash2,
   Trophy,
   Upload,
   Youtube,
@@ -38,7 +40,6 @@ export function TeamDashboardPage() {
     getTeamMatches,
     analystMode,
     openImportModal,
-    removeLocalMatch,
     exportAllMatchesJson,
   } = useMatches();
 
@@ -160,6 +161,20 @@ export function TeamDashboardPage() {
 
           {analystMode && (
             <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to={`/admin/nuevo/${team.id}`}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Nuevo partido
+              </Link>
+              <Link
+                to="/admin"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D] bg-white px-3.5 py-2 text-xs font-semibold text-[#1A0B0D] transition-colors hover:bg-[#F4F6F8]"
+              >
+                <LayoutList className="h-3.5 w-3.5 text-[#B91C1C]" />
+                Gestionar / Publicar
+              </Link>
               <button
                 type="button"
                 onClick={() => openImportModal(team.id as TeamId)}
@@ -526,16 +541,16 @@ export function TeamDashboardPage() {
                     </div>
                   </Link>
 
-                  {/* Analyst delete button for locally imported matches */}
-                  {analystMode && match.source === 'local' && (
-                    <button
-                      type="button"
-                      onClick={() => removeLocalMatch(match.id)}
-                      title="Eliminar partido importado localmente"
-                      className="absolute top-3 right-3 rounded border border-[#EF4444]/35 bg-white p-1.5 text-[#B91C1C] shadow-xs hover:bg-[#EF4444]/10 cursor-pointer"
+                  {/* Analyst edit button for all matches */}
+                  {analystMode && (
+                    <Link
+                      to={`/admin/editar/${match.id}`}
+                      title="Editar partido"
+                      className="absolute top-3 right-3 inline-flex items-center gap-1 rounded border border-[#1A0B0D]/25 bg-white px-2 py-1 text-[11px] font-semibold text-[#1A0B0D] shadow-xs transition-colors hover:border-[#E11D2E] hover:text-[#B91C1C]"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                      <Pencil className="h-3 w-3" />
+                      Editar
+                    </Link>
                   )}
                 </div>
               );

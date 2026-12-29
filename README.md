@@ -33,10 +33,19 @@ npm run build
 - **GitHub Pages:** https://baltha-regner.github.io/video-cat/
 - **Repositorio:** https://github.com/baltha-regner/video-cat
 
-## Cómo cargar nuevos partidos
+## Cómo cargar y editar partidos (sin código)
 
-1. **Directo en código:** Editá `src/data/matches.json` y reemplazá las URLs placeholder (`REEMPLAZAR_VIDEO_...`, `REEMPLAZAR_PLAYLIST_...`, `REEMPLAZAR_CARPETA_DRIVE_...`) por tus enlaces reales de YouTube no listado y Google Drive.
-2. **Modo Analista en el navegador:** Hacé clic en **Modo Analista** en la barra superior → **Importar partido (JSON)** para cargar o pegar un export de CorteStats. Una vez verificado en pantalla, hacé clic en **Exportar** para descargar el `matches.json` consolidado y reemplazar `src/data/matches.json` antes de publicar.
+1. **Panel de Gestión (`/admin`) y publicación en 1 clic:**
+   - Activá **Modo Analista** en la barra superior (o entrá directo a `https://baltha-regner.github.io/video-cat/admin`).
+   - Desde ahí podés **crear**, **editar**, **duplicar** o **eliminar** partidos, cuartos, estadísticas CorteStats, links de YouTube/Drive, clips con timestamps y notas del analista usando formularios visuales.
+   - Para que los cambios se publiquen automáticamente para todos los entrenadores y jugadores:
+     1. En GitHub, creá un **Fine-grained personal access token** (`Settings → Developer settings → Personal access tokens → Fine-grained tokens`).
+     2. Elegí **Only select repositories** → `video-cat`.
+     3. En **Repository permissions**, poné **Contents → Read and write**.
+     4. Pegalo en **Configuración de publicación (GitHub Token)** dentro de `/admin` y tocá **Guardar y probar**. (Se guarda únicamente en tu navegador.)
+     5. Tocá **Publicar cambios en la web**: actualiza `src/data/matches.json` en GitHub y **GitHub Actions** redespliega el sitio automáticamente en ~30 segundos.
+2. **Importar JSON de CorteStats:** En `/admin` o en la barra superior de Modo Analista, usá **Importar JSON** para cargar un export de CorteStats como borrador y luego publicalo con 1 clic (o descargá `matches.json` con **Exportar**).
+3. **Directo en código (opcional):** También podés editar `src/data/matches.json` y reemplazar las URLs placeholder (`REEMPLAZAR_VIDEO_...`, `REEMPLAZAR_PLAYLIST_...`, `REEMPLAZAR_CARPETA_DRIVE_...`).
 
 ## Subir a GitHub
 

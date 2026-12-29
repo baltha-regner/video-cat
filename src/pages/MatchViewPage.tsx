@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FileText,
   MapPin,
+  Pencil,
   Play,
   AlertTriangle,
 } from 'lucide-react';
@@ -57,7 +58,7 @@ const NOTE_STYLES: Record<
 
 export function MatchViewPage() {
   const { teamId, matchId } = useParams<{ teamId: string; matchId: string }>();
-  const { getMatchById } = useMatches();
+  const { getMatchById, analystMode } = useMatches();
   const team = getTeamById(teamId);
   const match = matchId ? getMatchById(matchId) : undefined;
 
@@ -125,7 +126,18 @@ export function MatchViewPage() {
           Volver a {team.shortName}
         </Link>
 
-        <span className="font-mono-tech text-[11px] text-[#2A1518]/55">ID: {match.id}</span>
+        <div className="flex items-center gap-2">
+          {analystMode && (
+            <Link
+              to={`/admin/editar/${match.id}`}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#1A0B0D] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#3A1519]"
+            >
+              <Pencil className="h-3.5 w-3.5 text-[#FF7A82]" />
+              Editar partido
+            </Link>
+          )}
+          <span className="font-mono-tech text-[11px] text-[#2A1518]/55">ID: {match.id}</span>
+        </div>
       </div>
 
       {/* Match Header / Scoreboard Banner */}
