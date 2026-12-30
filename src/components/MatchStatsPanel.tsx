@@ -260,11 +260,11 @@ export function MatchStatsPanel({ match }: MatchStatsPanelProps) {
               suffix="%"
             />
           )}
-          {typeof cat.recoveries === 'number' && typeof rival.recoveries === 'number' && (
+          {(typeof cat.recoveries === 'number' || typeof rival.recoveries === 'number') && (
             <ComparisonRow
               label="Recuperaciones / Quites"
-              catValue={cat.recoveries}
-              rivalValue={rival.recoveries}
+              catValue={cat.recoveries ?? 0}
+              rivalValue={rival.recoveries ?? 0}
             />
           )}
         </div>

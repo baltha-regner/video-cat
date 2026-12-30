@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -134,6 +134,7 @@ export function MatchEditorPage() {
     availableSeasons,
     defaultSeason,
     selectedSeason,
+    loadingMatches,
     getTeamById,
     getMatchById,
     saveMatch,
@@ -143,6 +144,7 @@ export function MatchEditorPage() {
   const isEditing = Boolean(routeMatchId);
   const existingMatch = routeMatchId ? getMatchById(routeMatchId) : undefined;
   const initialNewSeason = selectedSeason !== 'all' ? selectedSeason : defaultSeason;
+  const hydratedMatchIdRef = useRef<string | null>(existingMatch?.id ?? null);
 
   const [draft, setDraft] = useState<Match>(() => {
     if (existingMatch) {
@@ -218,6 +220,35 @@ export function MatchEditorPage() {
       cls: 'bg-[#EF4444]/12 text-[#B91C1C] border-[#EF4444]/35',
     };
   }, [draft.video.youtubePlaylistUrl]);
+
+  // Hydrate editor form when navigating directly to /admin/editar/:matchId while Firestore loads
+  useEffect(() => {
+    if (!isEditing || !existingMatch) return;
+    if (hydratedMatchIdRef.current === existingMatch.id) return;
+    hydratedMatchIdRef.current = existingMatch.id;
+    const cloned = JSON.parse(JSON.stringify(existingMatch)) as Match;
+    cloned.season = getMatchSeason(cloned);
+    setDraft(cloned);
+    const nextTs: Record<string, string> = {};
+    const nextPlayers: Record<string, string> = {};
+    for (const c of cloned.clips) {
+      nextTs[c.id] = formatSeconds(c.timestampSeconds);
+      nextPlayers[c.id] = (c.players ?? []).join(', ');
+    }
+    setTimestampTexts(nextTs);
+    setPlayersTexts(nextPlayers);
+  }, [isEditing, existingMatch]);
+
+  if (isEditing && loadingMatches && !existingMatch) {
+    return (
+      <main className="mx-auto flex max-w-md flex-col items-center justify-center px-4 py-20 text-center">
+        <Loader2 className="h-7 w-7 animate-spin text-[#E11D2E]" />
+        <p className="mt-3 font-mono-tech text-xs uppercase tracking-wider text-[#2A1518]/70">
+          Cargando partido...
+        </p>
+      </main>
+    );
+  }
 
   if (isEditing && !existingMatch) {
     return (
@@ -369,6 +400,20 @@ export function MatchEditorPage() {
     }
     if (!draft.date.trim()) {
       setError('Seleccioná la fecha del partido antes de guardar.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return null;
+    }
+    if (draft.stats.cat.penaltyCorners.converted > draft.stats.cat.penaltyCorners.total) {
+      setError(
+        `Los córner cortos convertidos de ${APP_CONFIG.clubShort} no pueden superar a los totales.`
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return null;
+    }
+    if (draft.stats.rival.penaltyCorners.converted > draft.stats.rival.penaltyCorners.total) {
+      setError(
+        `Los córner cortos convertidos del rival no pueden superar a los totales.`
+      );
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return null;
     }
