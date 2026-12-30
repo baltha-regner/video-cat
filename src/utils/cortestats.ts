@@ -234,6 +234,12 @@ function normalizeSingleMatch(
     clips,
     analystNotes,
     analyst: asString(raw.analyst ?? raw.analista) || 'Importado vía JSON',
+    season: (() => {
+      const s = asString(raw.season ?? raw.temporada);
+      if (/^20\d{2}$/.test(s)) return s;
+      if (/^20\d{2}/.test(date)) return date.slice(0, 4);
+      return undefined;
+    })(),
     cortestatsVersion: asString(raw.cortestatsVersion) || '2.4',
     source: 'local',
   };
@@ -283,11 +289,18 @@ export function parseCorteStatsJson(
   }
 }
 
-export function createCorteStatsTemplate(teamId: TeamId = 'primera-damas-blanca'): Match {
+export function createCorteStatsTemplate(
+  teamId: TeamId = 'primera-damas-blanca',
+  season?: string
+): Match {
+  const today = new Date().toISOString().slice(0, 10);
+  const resolvedSeason = season && /^20\d{2}$/.test(season) ? season : today.slice(0, 4);
+  const date = today.startsWith(resolvedSeason) ? today : `${resolvedSeason}-03-15`;
   return {
-    id: `cat-${teamId.slice(0, 6)}-${new Date().toISOString().slice(0, 10)}-01`,
+    id: `cat-${teamId.slice(0, 6)}-${date}-01`,
     teamId,
-    date: new Date().toISOString().slice(0, 10),
+    season: resolvedSeason,
+    date,
     tournament: 'Torneo Oficial Damas A',
     round: 'Fecha 5',
     opponent: 'Barrio Parque',

@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Calendar,
   Check,
   CheckCircle2,
   Clapperboard,
@@ -23,6 +24,7 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
+  Star,
   Trash2,
   Upload,
   X,
@@ -32,12 +34,13 @@ import { useAuth } from '../context/AuthContext';
 import { useMatches } from '../context/MatchContext';
 import { ResultBadge } from '../components/ResultBadge';
 import { firebaseProjectId } from '../lib/firebase';
+import { isValidSeasonYear, sortSeasonsDesc } from '../services/settingsService';
 import { slugifyTeamId } from '../services/teamsService';
-import type { Match, TeamConfig, TeamId } from '../types';
-import { formatMatchDate, getMatchResult } from '../utils/stats';
+import type { Match, SeasonFilter, TeamConfig, TeamId } from '../types';
+import { formatMatchDate, getMatchResult, getMatchSeason } from '../utils/stats';
 import { isPlaceholderUrl, parseYouTubeUrl } from '../utils/video';
 
-type AdminTab = 'partidos' | 'equipos';
+type AdminTab = 'partidos' | 'equipos' | 'temporadas';
 type TeamBranch = TeamConfig['branch'];
 
 const BRANCHES: readonly TeamBranch[] = ['Damas', 'Caballeros', 'Formativas', 'Mixto'] as const;
@@ -107,15 +110,25 @@ export function AdminPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab: AdminTab = searchParams.get('tab') === 'equipos' ? 'equipos' : 'partidos';
+  const tabParam = searchParams.get('tab');
+  const activeTab: AdminTab =
+    tabParam === 'equipos'
+      ? 'equipos'
+      : tabParam === 'temporadas'
+        ? 'temporadas'
+        : 'partidos';
 
   const flashMessage = (location.state as { flash?: string } | null)?.flash;
 
   const { user, isAdmin, adminCheckPending, refreshAdminStatus, signOut } = useAuth();
   const {
-    matches,
+    allMatches,
     teams,
     teamsInFirestore,
+    availableSeasons,
+    configuredSeasons,
+    defaultSeason,
+    saveSeasonSettings,
     getTeamById,
     loadingMatches,
     syncError,
@@ -129,6 +142,7 @@ export function AdminPage() {
     seedSampleMatches,
   } = useMatches();
 
+  const [seasonFilter, setSeasonFilter] = useState<SeasonFilter>('all');
   const [teamFilter, setTeamFilter] = useState<'all' | TeamId>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -145,17 +159,34 @@ export function AdminPage() {
   const [confirmDeleteTeamId, setConfirmDeleteTeamId] = useState<string | null>(null);
   const [busyTeamId, setBusyTeamId] = useState<string | null>(null);
 
+  // Season management state
+  const [newSeasonYear, setNewSeasonYear] = useState<string>(() => {
+    const maxYear = availableSeasons.length > 0 ? Number(availableSeasons[0]) : 2026;
+    return String(maxYear + 1);
+  });
+  const [savingSeason, setSavingSeason] = useState(false);
+
   const matchCountsByTeam = useMemo(() => {
     const map = new Map<string, number>();
-    for (const m of matches) {
+    for (const m of allMatches) {
       map.set(m.teamId, (map.get(m.teamId) ?? 0) + 1);
     }
     return map;
-  }, [matches]);
+  }, [allMatches]);
+
+  const matchCountsBySeason = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of allMatches) {
+      const y = getMatchSeason(m);
+      map.set(y, (map.get(y) ?? 0) + 1);
+    }
+    return map;
+  }, [allMatches]);
 
   const filteredMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return matches.filter((m) => {
+    return allMatches.filter((m) => {
+      if (seasonFilter !== 'all' && getMatchSeason(m) !== seasonFilter) return false;
       if (teamFilter !== 'all' && m.teamId !== teamFilter) return false;
       if (
         q &&
@@ -167,15 +198,99 @@ export function AdminPage() {
       }
       return true;
     });
-  }, [matches, teamFilter, searchQuery]);
+  }, [allMatches, seasonFilter, teamFilter, searchQuery]);
 
   const switchTab = (tab: AdminTab) => {
     setActionError(null);
     setActionSuccess(null);
     if (tab === 'equipos') {
       setSearchParams({ tab: 'equipos' });
+    } else if (tab === 'temporadas') {
+      setSearchParams({ tab: 'temporadas' });
     } else {
       setSearchParams({});
+    }
+  };
+
+  const handleAddSeason = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) {
+      setActionError('Necesitás permisos de administrador para gestionar temporadas.');
+      return;
+    }
+    const year = newSeasonYear.trim();
+    if (!isValidSeasonYear(year)) {
+      setActionError('Ingresá un año válido de 4 dígitos (ej. 2027 o 2028).');
+      return;
+    }
+    if (configuredSeasons.includes(year)) {
+      setActionError(`La temporada ${year} ya existe.`);
+      return;
+    }
+    setSavingSeason(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const nextSeasons = sortSeasonsDesc([...configuredSeasons, year]);
+      await saveSeasonSettings({ seasons: nextSeasons, defaultSeason });
+      setNewSeasonYear(String(Number(nextSeasons[0]) + 1));
+      setActionSuccess(`Temporada ${year} agregada en Firebase.`);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'No se pudo agregar la temporada.'
+      );
+    } finally {
+      setSavingSeason(false);
+    }
+  };
+
+  const handleSetDefaultSeason = async (year: string) => {
+    if (!isAdmin) return;
+    setSavingSeason(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const nextSeasons = sortSeasonsDesc([...configuredSeasons, year]);
+      await saveSeasonSettings({ seasons: nextSeasons, defaultSeason: year });
+      setActionSuccess(
+        `Temporada ${year} establecida como predeterminada para entrenadores y jugadores.`
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'No se pudo actualizar la temporada predeterminada.'
+      );
+    } finally {
+      setSavingSeason(false);
+    }
+  };
+
+  const handleRemoveSeason = async (year: string) => {
+    if (!isAdmin) return;
+    const count = matchCountsBySeason.get(year) ?? 0;
+    if (count > 0) {
+      setActionError(`No podés eliminar la temporada ${year} porque tiene ${count} partidos.`);
+      return;
+    }
+    if (configuredSeasons.length <= 1) {
+      setActionError('Debe quedar al menos una temporada configurada.');
+      return;
+    }
+    setSavingSeason(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const nextSeasons = configuredSeasons.filter((s) => s !== year);
+      const nextDefault = nextSeasons.includes(defaultSeason)
+        ? defaultSeason
+        : nextSeasons[0];
+      await saveSeasonSettings({ seasons: nextSeasons, defaultSeason: nextDefault });
+      setActionSuccess(`Temporada ${year} eliminada.`);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'No se pudo eliminar la temporada.'
+      );
+    } finally {
+      setSavingSeason(false);
     }
   };
 
@@ -477,7 +592,7 @@ export function AdminPage() {
                   Exportar respaldo
                 </button>
               </>
-            ) : (
+            ) : activeTab === 'equipos' ? (
               <button
                 type="button"
                 disabled={!isAdmin}
@@ -487,7 +602,7 @@ export function AdminPage() {
                 <Plus className="h-4 w-4" />
                 Nuevo equipo
               </button>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -509,7 +624,7 @@ export function AdminPage() {
                 activeTab === 'partidos' ? 'bg-white/15 text-[#FF7A82]' : 'bg-[#1A0B0D]/8 text-[#1A0B0D]'
               }`}
             >
-              {matches.length}
+              {allMatches.length}
             </span>
           </button>
 
@@ -532,6 +647,26 @@ export function AdminPage() {
               {teams.length}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => switchTab('temporadas')}
+            className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              activeTab === 'temporadas'
+                ? 'border-[#1A0B0D] bg-[#1A0B0D] text-white'
+                : 'border-[#1A0B0D]/15 bg-[#F8FAFC] text-[#2A1518]/75 hover:border-[#1A0B0D]/40 hover:text-[#1A0B0D]'
+            }`}
+          >
+            <Calendar className="h-3.5 w-3.5" />
+            Temporadas
+            <span
+              className={`rounded px-1.5 py-0.5 font-mono-tech text-[10px] ${
+                activeTab === 'temporadas' ? 'bg-white/15 text-[#FF7A82]' : 'bg-[#1A0B0D]/8 text-[#1A0B0D]'
+              }`}
+            >
+              {configuredSeasons.length}
+            </span>
+          </button>
         </div>
       </section>
 
@@ -550,7 +685,7 @@ export function AdminPage() {
 
           <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] text-[#2A1518]/65">
             <Database className="h-3.5 w-3.5 text-[#B91C1C]" />
-            {teams.length} equipos · {matches.length} partidos
+            {teams.length} equipos · {allMatches.length} partidos · Predet. {defaultSeason}
           </span>
         </div>
 
@@ -611,7 +746,7 @@ export function AdminPage() {
         )}
 
         {/* Seed sample matches banner when DB is empty */}
-        {activeTab === 'partidos' && isAdmin && !loadingMatches && matches.length === 0 && (
+        {activeTab === 'partidos' && isAdmin && !loadingMatches && allMatches.length === 0 && (
           <div className="flex flex-col gap-3 rounded-xl border border-[#E11D2E]/35 bg-[#E11D2E]/8 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5">
               <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-[#B91C1C]" />
@@ -680,6 +815,20 @@ export function AdminPage() {
 
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <select
+                aria-label="Filtrar por temporada"
+                value={seasonFilter}
+                onChange={(e) => setSeasonFilter(e.target.value as SeasonFilter)}
+                className="rounded-md border border-[#1A0B0D]/18 bg-white px-3 py-1.5 font-mono-tech text-xs font-semibold text-[#1A0B0D] focus:border-[#B91C1C] focus:outline-none"
+              >
+                <option value="all">Todas las temporadas</option>
+                {availableSeasons.map((year) => (
+                  <option key={year} value={year}>
+                    Temporada {year}
+                  </option>
+                ))}
+              </select>
+
+              <select
                 aria-label="Filtrar por equipo"
                 value={teamFilter}
                 onChange={(e) => setTeamFilter(e.target.value as 'all' | TeamId)}
@@ -746,6 +895,9 @@ export function AdminPage() {
                       {/* Info */}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2 font-mono-tech text-[11px]">
+                          <span className="rounded border border-[#E11D2E]/35 bg-[#E11D2E]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#B91C1C]">
+                            {getMatchSeason(match)}
+                          </span>
                           <span className="rounded bg-[#1A0B0D] px-1.5 py-0.5 text-[10px] font-bold text-[#FF7A82]">
                             {team?.shortName ?? match.teamId}
                           </span>
@@ -1183,6 +1335,125 @@ export function AdminPage() {
                         </button>
                       )}
                     </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* TAB: TEMPORADAS */}
+      {activeTab === 'temporadas' && (
+        <section className="mt-7 space-y-5">
+          <div>
+            <p className="font-mono-tech text-[11px] font-semibold uppercase tracking-widest text-[#B91C1C]">
+              AÑOS Y TEMPORADAS
+            </p>
+            <h2 className="text-lg font-extrabold tracking-tight text-[#1A0B0D]">
+              Temporadas ({configuredSeasons.length})
+            </h2>
+            <p className="mt-0.5 text-xs text-[#2A1518]/65">
+              Agregá el próximo año (ej. 2027, 2028) y elegí qué temporada ven los entrenadores por
+              defecto al abrir Video CAT.
+            </p>
+          </div>
+
+          {/* Add Season Mini Form */}
+          <form
+            onSubmit={handleAddSeason}
+            className="bp-panel flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-end sm:p-5"
+          >
+            <div className="flex-1 sm:max-w-xs">
+              <label htmlFor="new-season-year" className={LABEL_CLS}>
+                Nuevo año / temporada
+              </label>
+              <input
+                id="new-season-year"
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                pattern="20[0-9]{2}"
+                value={newSeasonYear}
+                onChange={(e) => setNewSeasonYear(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="2027"
+                className={INPUT_MONO_CLS}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={!isAdmin || savingSeason}
+              className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#E11D2E] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
+            >
+              {savingSeason ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Plus className="h-3.5 w-3.5" />
+              )}
+              Agregar temporada
+            </button>
+          </form>
+
+          {/* Seasons List */}
+          <div className="space-y-2.5">
+            {availableSeasons.map((year) => {
+              const count = matchCountsBySeason.get(year) ?? 0;
+              const isDefault = year === defaultSeason;
+              const isConfigured = configuredSeasons.includes(year);
+              const canDelete = isConfigured && configuredSeasons.length > 1 && count === 0;
+
+              return (
+                <article
+                  key={year}
+                  className="bp-panel flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono-tech text-lg font-extrabold text-[#1A0B0D]">
+                        Temporada {year}
+                      </span>
+                      {isDefault && (
+                        <span className="inline-flex items-center gap-1 rounded border border-[#22C55E]/40 bg-[#22C55E]/12 px-2 py-0.5 font-mono-tech text-[10px] font-bold uppercase text-[#15803D]">
+                          <Star className="h-3 w-3 fill-current" />
+                          Predeterminada
+                        </span>
+                      )}
+                      {!isConfigured && (
+                        <span className="rounded border border-amber-500/40 bg-amber-500/12 px-2 py-0.5 font-mono-tech text-[10px] font-semibold text-amber-800">
+                          Detectada en partidos
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 font-mono-tech text-xs text-[#2A1518]/65">
+                      {count} {count === 1 ? 'partido cargado' : 'partidos cargados'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!isDefault && (
+                      <button
+                        type="button"
+                        disabled={!isAdmin || savingSeason}
+                        onClick={() => handleSetDefaultSeason(year)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D]/20 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#1A0B0D] transition-colors hover:border-[#E11D2E] hover:text-[#B91C1C] disabled:opacity-50 cursor-pointer"
+                      >
+                        <Star className="h-3.5 w-3.5" />
+                        Definir como predeterminada
+                      </button>
+                    )}
+
+                    {canDelete && (
+                      <button
+                        type="button"
+                        disabled={!isAdmin || savingSeason}
+                        onClick={() => handleRemoveSeason(year)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#EF4444]/35 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#EF4444]/10 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Eliminar
+                      </button>
+                    )}
                   </div>
                 </article>
               );

@@ -33,7 +33,7 @@ import {
   type VenueType,
   type VideoClip,
 } from '../types';
-import { formatPercent } from '../utils/stats';
+import { formatPercent, getMatchSeason } from '../utils/stats';
 import { formatSeconds, isPlaceholderUrl, parseYouTubeUrl } from '../utils/video';
 
 const QUARTERS_ORDER: QuarterLabel[] = ['Q1', 'Q2', 'Q3', 'Q4', 'SO'];
@@ -49,17 +49,24 @@ function parseTimestampInput(value: string): number {
   return 0;
 }
 
-function createEmptyMatch(defaultTeamId: TeamId | undefined, availableTeams: { id: TeamId; tournamentDefault: string }[]): Match {
+function createEmptyMatch(
+  defaultTeamId: TeamId | undefined,
+  availableTeams: { id: TeamId; tournamentDefault: string }[],
+  targetSeason: string
+): Match {
   const team =
     availableTeams.find((t) => t.id === defaultTeamId) ??
     availableTeams[0] ??
     APP_CONFIG.teams[0];
-  const today = new Date().toISOString().slice(0, 10);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const season = /^20\d{2}$/.test(targetSeason) ? targetSeason : todayIso.slice(0, 4);
+  const date = todayIso.startsWith(season) ? todayIso : `${season}-01-01`;
   const rand = Math.random().toString(36).slice(2, 6);
   return {
-    id: `cat-${team.id.slice(0, 6)}-${today}-${rand}`,
+    id: `cat-${team.id.slice(0, 6)}-${date}-${rand}`,
     teamId: team.id,
-    date: today,
+    season,
+    date,
     tournament: team.tournamentDefault,
     round: 'Fecha 1',
     opponent: '',
@@ -122,18 +129,36 @@ export function MatchEditorPage() {
     teamId?: string;
     matchId?: string;
   }>();
-  const { teams, getTeamById, getMatchById, saveMatch } = useMatches();
+  const {
+    teams,
+    availableSeasons,
+    defaultSeason,
+    selectedSeason,
+    getTeamById,
+    getMatchById,
+    saveMatch,
+  } = useMatches();
   const { isAdmin } = useAuth();
 
   const isEditing = Boolean(routeMatchId);
   const existingMatch = routeMatchId ? getMatchById(routeMatchId) : undefined;
+  const initialNewSeason = selectedSeason !== 'all' ? selectedSeason : defaultSeason;
 
   const [draft, setDraft] = useState<Match>(() => {
     if (existingMatch) {
-      return JSON.parse(JSON.stringify(existingMatch)) as Match;
+      const cloned = JSON.parse(JSON.stringify(existingMatch)) as Match;
+      cloned.season = getMatchSeason(cloned);
+      return cloned;
     }
-    return createEmptyMatch(routeTeamId as TeamId | undefined, teams);
+    return createEmptyMatch(routeTeamId as TeamId | undefined, teams, initialNewSeason);
   });
+
+  const seasonOptions = useMemo(() => {
+    const set = new Set<string>(availableSeasons);
+    if (draft.season && /^20\d{2}$/.test(draft.season)) set.add(draft.season);
+    if (/^20\d{2}/.test(draft.date)) set.add(draft.date.slice(0, 4));
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [availableSeasons, draft.season, draft.date]);
 
   // Track raw timestamp strings per clip id so typing "08:42" feels natural
   const [timestampTexts, setTimestampTexts] = useState<Record<string, string>>(() => {
@@ -379,6 +404,10 @@ export function MatchEditorPage() {
       round: draft.round.trim() || 'Fecha s/d',
       venue: draft.venue?.trim() || undefined,
       analyst: draft.analyst?.trim() || 'Área Videoanálisis CAT',
+      season:
+        draft.season && /^20\d{2}$/.test(draft.season)
+          ? draft.season
+          : draft.date.slice(0, 4),
       video: {
         youtubeUrl: draft.video.youtubeUrl?.trim() || undefined,
         youtubePlaylistUrl: draft.video.youtubePlaylistUrl?.trim() || undefined,
@@ -570,9 +599,41 @@ export function MatchEditorPage() {
                 id="ed-date"
                 type="date"
                 value={draft.date}
-                onChange={(e) => setDraft((prev) => ({ ...prev, date: e.target.value }))}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  setDraft((prev) => {
+                    const prevDateYear = prev.date.slice(0, 4);
+                    const nextDateYear = nextDate.slice(0, 4);
+                    const shouldAutoSyncSeason =
+                      /^20\d{2}$/.test(nextDateYear) &&
+                      (!prev.season || prev.season === prevDateYear);
+                    return {
+                      ...prev,
+                      date: nextDate,
+                      season: shouldAutoSyncSeason ? nextDateYear : prev.season,
+                    };
+                  });
+                }}
                 className={INPUT_MONO_CLS}
               />
+            </div>
+
+            <div>
+              <label htmlFor="ed-season" className={LABEL_CLS}>
+                Temporada / Año *
+              </label>
+              <select
+                id="ed-season"
+                value={draft.season ?? draft.date.slice(0, 4)}
+                onChange={(e) => setDraft((prev) => ({ ...prev, season: e.target.value }))}
+                className={INPUT_MONO_CLS}
+              >
+                {seasonOptions.map((year) => (
+                  <option key={year} value={year}>
+                    Temporada {year}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>

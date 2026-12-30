@@ -21,12 +21,15 @@ import {
 import { APP_CONFIG } from '../config';
 import { useMatches } from '../context/MatchContext';
 import { ResultBadge } from '../components/ResultBadge';
+import { SeasonSelector } from '../components/SeasonSelector';
 import type { MatchResult, TeamId } from '../types';
 import {
   computeTeamKPIs,
   formatMatchDate,
   formatPercent,
+  formatSeasonLabel,
   getMatchResult,
+  getMatchSeason,
 } from '../utils/stats';
 
 type ResultFilter = 'all' | MatchResult;
@@ -37,6 +40,8 @@ export function TeamDashboardPage() {
 
   const {
     teams,
+    selectedSeason,
+    setSelectedSeason,
     getTeamById,
     getTeamMatches,
     analystMode,
@@ -49,10 +54,26 @@ export function TeamDashboardPage() {
   const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
+  const allTeamMatches = useMemo(
+    () => (team ? getTeamMatches(team.id, 'all') : []),
+    [team, getTeamMatches]
+  );
+
   const teamMatches = useMemo(
     () => (team ? getTeamMatches(team.id) : []),
     [team, getTeamMatches]
   );
+
+  const otherSeasonCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of allTeamMatches) {
+      const y = getMatchSeason(m);
+      if (y !== selectedSeason) {
+        map.set(y, (map.get(y) ?? 0) + 1);
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+  }, [allTeamMatches, selectedSeason]);
 
   const kpis = useMemo(() => computeTeamKPIs(teamMatches), [teamMatches]);
 
@@ -157,8 +178,15 @@ export function TeamDashboardPage() {
               {team.name}
             </h1>
             <p className="mt-1 text-xs text-[#2A1518]/65 sm:text-sm">
-              Base de datos de partidos y videoanálisis · {APP_CONFIG.season}
+              Base de datos de partidos y videoanálisis · {formatSeasonLabel(selectedSeason)}
             </p>
+            <div className="mt-3">
+              <SeasonSelector
+                variant="pills"
+                showCounts
+                countSourceMatches={allTeamMatches}
+              />
+            </div>
           </div>
 
           {analystMode && (
@@ -387,15 +415,37 @@ export function TeamDashboardPage() {
         {teamMatches.length === 0 ? (
           <div className="bp-panel rounded-xl border-dashed p-8 text-center sm:p-12">
             <p className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#B91C1C]">
-              {team.code} · Sin registros aún
+              {team.code} · {formatSeasonLabel(selectedSeason)}
             </p>
             <h3 className="mt-2 text-lg font-bold text-[#1A0B0D]">
-              Todavía no hay partidos cargados para {team.name}
+              Todavía no hay partidos cargados en {formatSeasonLabel(selectedSeason)} para {team.name}
             </h3>
             <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#2A1518]/65 sm:text-sm">
-              Cargá un partido desde el panel de gestión o importá un archivo JSON con los datos
-              del encuentro.
+              {otherSeasonCounts.length > 0
+                ? 'Este equipo tiene partidos cargados en otras temporadas. Podés cambiar de año con un clic:'
+                : 'Cargá un partido desde el panel de gestión o importá un archivo JSON con los datos del encuentro.'}
             </p>
+            {otherSeasonCounts.length > 0 && (
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {otherSeasonCounts.map(([year, count]) => (
+                  <button
+                    key={year}
+                    type="button"
+                    onClick={() => setSelectedSeason(year)}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D]/20 bg-[#F8FAFC] px-3.5 py-2 text-xs font-bold text-[#1A0B0D] hover:border-[#E11D2E] hover:text-[#B91C1C] cursor-pointer"
+                  >
+                    Ver Temporada {year} ({count})
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setSelectedSeason('all')}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#E11D2E]/35 bg-[#E11D2E]/10 px-3.5 py-2 text-xs font-bold text-[#B91C1C] hover:bg-[#E11D2E]/18 cursor-pointer"
+                >
+                  Ver todas ({allTeamMatches.length})
+                </button>
+              </div>
+            )}
             {analystMode && (
               <button
                 type="button"
@@ -446,6 +496,11 @@ export function TeamDashboardPage() {
                       {/* Left: Date + Opponent + Tournament */}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2 font-mono-tech text-[11px] text-[#2A1518]/60">
+                          {selectedSeason === 'all' && (
+                            <span className="rounded bg-[#1A0B0D] px-1.5 py-0.5 text-[10px] font-bold text-[#FF7A82]">
+                              {getMatchSeason(match)}
+                            </span>
+                          )}
                           <span className="font-semibold text-[#1A0B0D]">
                             {formatMatchDate(match.date)}
                           </span>

@@ -17,15 +17,22 @@ import {
   upsertMatchInFirestore,
 } from '../services/matchesService';
 import {
+  savePortalSettings,
+  sortSeasonsDesc,
+  subscribePortalSettings,
+} from '../services/settingsService';
+import {
   deleteTeamInFirestore,
   sortTeams,
   subscribeTeams,
   upsertTeamInFirestore,
   upsertTeamsBatchInFirestore,
 } from '../services/teamsService';
-import type { Match, TeamConfig, TeamId } from '../types';
-import { sortMatchesByDateDesc } from '../utils/stats';
+import type { Match, PortalSettings, SeasonFilter, TeamConfig, TeamId } from '../types';
+import { getMatchSeason, sortMatchesByDateDesc } from '../utils/stats';
 import { useAuth } from './AuthContext';
+
+const SEASON_SESSION_KEY = 'videocat_selected_season_v1';
 
 const bundledMatches: Match[] = sortMatchesByDateDesc(
   (bundledMatchesRaw as Match[]).map((m) => ({
@@ -41,12 +48,30 @@ const defaultTeams: TeamConfig[] = sortTeams(
   }))
 );
 
+function readSessionSeason(): SeasonFilter | null {
+  try {
+    const val = sessionStorage.getItem(SEASON_SESSION_KEY);
+    if (!val) return null;
+    if (val === 'all' || /^20\d{2}$/.test(val)) return val;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export type BackendMode = 'firebase' | 'demo';
 
 interface MatchContextValue {
+  allMatches: Match[];
   matches: Match[];
   teams: TeamConfig[];
   teamsInFirestore: boolean;
+  availableSeasons: string[];
+  configuredSeasons: string[];
+  defaultSeason: string;
+  selectedSeason: SeasonFilter;
+  setSelectedSeason: (season: SeasonFilter) => void;
+  saveSeasonSettings: (settings: PortalSettings) => Promise<void>;
   backendMode: BackendMode;
   loadingMatches: boolean;
   loadingTeams: boolean;
@@ -57,7 +82,7 @@ interface MatchContextValue {
   openImportModal: (defaultTeamId?: TeamId) => void;
   closeImportModal: () => void;
   getTeamById: (teamId: string | undefined) => TeamConfig | undefined;
-  getTeamMatches: (teamId: TeamId) => Match[];
+  getTeamMatches: (teamId: TeamId, season?: SeasonFilter) => Match[];
   getMatchById: (matchId: string) => Match | undefined;
   saveMatch: (match: Match) => Promise<void>;
   deleteMatch: (matchId: string) => Promise<void>;
@@ -78,10 +103,14 @@ export function MatchProvider({ children }: { children: ReactNode }) {
 
   const backendMode: BackendMode = isFirebaseConfigured ? 'firebase' : 'demo';
 
-  const [matches, setMatches] = useState<Match[]>(() =>
+  const [allMatches, setAllMatches] = useState<Match[]>(() =>
     isFirebaseConfigured ? [] : bundledMatches
   );
   const [remoteTeams, setRemoteTeams] = useState<TeamConfig[] | null>(null);
+  const [portalSettings, setPortalSettings] = useState<PortalSettings | null>(null);
+  const [userSeasonSelection, setUserSeasonSelection] = useState<SeasonFilter | null>(() =>
+    readSessionSeason()
+  );
   const [loadingMatches, setLoadingMatches] = useState<boolean>(isFirebaseConfigured);
   const [loadingTeams, setLoadingTeams] = useState<boolean>(isFirebaseConfigured);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -90,8 +119,9 @@ export function MatchProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isFirebaseConfigured) {
-      setMatches(bundledMatches);
+      setAllMatches(bundledMatches);
       setRemoteTeams(null);
+      setPortalSettings(null);
       setLoadingMatches(false);
       setLoadingTeams(false);
       setSyncError(null);
@@ -104,7 +134,7 @@ export function MatchProvider({ children }: { children: ReactNode }) {
 
     const unsubMatches = subscribeMatches(
       (nextMatches) => {
-        setMatches(nextMatches);
+        setAllMatches(nextMatches);
         setLoadingMatches(false);
         setSyncError(null);
       },
@@ -122,16 +152,73 @@ export function MatchProvider({ children }: { children: ReactNode }) {
         setLoadingTeams(false);
       },
       () => {
-        // Keep fallback default teams cleanly if rules/collection aren't ready yet
         setLoadingTeams(false);
+      }
+    );
+
+    const unsubSettings = subscribePortalSettings(
+      (nextSettings) => {
+        setPortalSettings(nextSettings);
+      },
+      () => {
+        // Keep fallback default seasons cleanly if settings doc/rules aren't ready yet
       }
     );
 
     return () => {
       unsubMatches();
       unsubTeams();
+      unsubSettings();
     };
   }, []);
+
+  const configuredSeasons = useMemo(
+    () => sortSeasonsDesc(portalSettings?.seasons ?? APP_CONFIG.defaultSeasons),
+    [portalSettings]
+  );
+
+  const defaultSeason = useMemo(() => {
+    if (portalSettings?.defaultSeason && configuredSeasons.includes(portalSettings.defaultSeason)) {
+      return portalSettings.defaultSeason;
+    }
+    return configuredSeasons.includes(APP_CONFIG.defaultSeason)
+      ? APP_CONFIG.defaultSeason
+      : configuredSeasons[0] ?? '2026';
+  }, [portalSettings, configuredSeasons]);
+
+  const availableSeasons = useMemo(() => {
+    const set = new Set<string>(configuredSeasons);
+    for (const m of allMatches) {
+      set.add(getMatchSeason(m));
+    }
+    return sortSeasonsDesc(set);
+  }, [configuredSeasons, allMatches]);
+
+  const selectedSeason: SeasonFilter = useMemo(() => {
+    if (userSeasonSelection === 'all') return 'all';
+    if (userSeasonSelection && availableSeasons.includes(userSeasonSelection)) {
+      return userSeasonSelection;
+    }
+    return defaultSeason;
+  }, [userSeasonSelection, availableSeasons, defaultSeason]);
+
+  const setSelectedSeason = useCallback((season: SeasonFilter) => {
+    setUserSeasonSelection(season);
+    try {
+      sessionStorage.setItem(SEASON_SESSION_KEY, season);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const saveSeasonSettings = useCallback(async (settings: PortalSettings): Promise<void> => {
+    await savePortalSettings(settings);
+  }, []);
+
+  const matches = useMemo(() => {
+    if (selectedSeason === 'all') return allMatches;
+    return allMatches.filter((m) => getMatchSeason(m) === selectedSeason);
+  }, [allMatches, selectedSeason]);
 
   const teamsInFirestore = remoteTeams !== null && remoteTeams.length > 0;
   const teams = useMemo(
@@ -148,13 +235,20 @@ export function MatchProvider({ children }: { children: ReactNode }) {
   );
 
   const getTeamMatches = useCallback(
-    (teamId: TeamId) => matches.filter((m) => m.teamId === teamId),
-    [matches]
+    (teamId: TeamId, season?: SeasonFilter) => {
+      const targetSeason = season ?? selectedSeason;
+      return allMatches.filter((m) => {
+        if (m.teamId !== teamId) return false;
+        if (targetSeason === 'all') return true;
+        return getMatchSeason(m) === targetSeason;
+      });
+    },
+    [allMatches, selectedSeason]
   );
 
   const getMatchById = useCallback(
-    (matchId: string) => matches.find((m) => m.id === matchId),
-    [matches]
+    (matchId: string) => allMatches.find((m) => m.id === matchId),
+    [allMatches]
   );
 
   const saveMatch = useCallback(async (match: Match): Promise<void> => {
@@ -167,7 +261,7 @@ export function MatchProvider({ children }: { children: ReactNode }) {
 
   const duplicateMatch = useCallback(
     async (matchId: string): Promise<Match | null> => {
-      const sourceMatch = matches.find((m) => m.id === matchId);
+      const sourceMatch = allMatches.find((m) => m.id === matchId);
       if (!sourceMatch) return null;
       const today = new Date().toISOString().slice(0, 10);
       const rand = Math.random().toString(36).slice(2, 6);
@@ -176,12 +270,13 @@ export function MatchProvider({ children }: { children: ReactNode }) {
         ...(JSON.parse(JSON.stringify(sourceMatch)) as Match),
         id: newId,
         date: today,
+        season: getMatchSeason(sourceMatch),
         round: `${sourceMatch.round} (Copia)`,
       };
       await upsertMatchInFirestore(cloned);
       return cloned;
     },
-    [matches]
+    [allMatches]
   );
 
   const saveTeam = useCallback(
@@ -231,7 +326,7 @@ export function MatchProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const exportAllMatchesJson = useCallback(() => {
-    const cleaned = matches.map(({ source: _source, ...rest }) => rest);
+    const cleaned = allMatches.map(({ source: _source, ...rest }) => rest);
     const blob = new Blob([JSON.stringify(cleaned, null, 2)], {
       type: 'application/json;charset=utf-8',
     });
@@ -243,7 +338,7 @@ export function MatchProvider({ children }: { children: ReactNode }) {
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-  }, [matches]);
+  }, [allMatches]);
 
   const openImportModal = useCallback((defaultTeamId?: TeamId) => {
     setImportDefaultTeamId(defaultTeamId);
@@ -256,9 +351,16 @@ export function MatchProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<MatchContextValue>(
     () => ({
+      allMatches,
       matches,
       teams,
       teamsInFirestore,
+      availableSeasons,
+      configuredSeasons,
+      defaultSeason,
+      selectedSeason,
+      setSelectedSeason,
+      saveSeasonSettings,
       backendMode,
       loadingMatches,
       loadingTeams,
@@ -282,9 +384,16 @@ export function MatchProvider({ children }: { children: ReactNode }) {
       exportAllMatchesJson,
     }),
     [
+      allMatches,
       matches,
       teams,
       teamsInFirestore,
+      availableSeasons,
+      configuredSeasons,
+      defaultSeason,
+      selectedSeason,
+      setSelectedSeason,
+      saveSeasonSettings,
       backendMode,
       loadingMatches,
       loadingTeams,

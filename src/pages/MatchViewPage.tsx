@@ -19,7 +19,7 @@ import { MatchStatsPanel } from '../components/MatchStatsPanel';
 import { ResultBadge } from '../components/ResultBadge';
 import { VideoPlayerPanel } from '../components/VideoPlayerPanel';
 import { CLIP_CATEGORIES, type AnalystNote, type ClipCategory, type VideoClip } from '../types';
-import { formatMatchDate, getMatchResult } from '../utils/stats';
+import { formatMatchDate, getMatchResult, getMatchSeason } from '../utils/stats';
 import { buildYouTubeWatchUrl, formatSeconds, isPlaceholderUrl } from '../utils/video';
 
 type ClipFilter = 'Todos' | ClipCategory;
@@ -148,6 +148,9 @@ export function MatchViewPage() {
             <div className="flex flex-wrap items-center gap-2 font-mono-tech text-[11px] text-[#2A1518]/65">
               <span className="rounded bg-[#1A0B0D] px-2 py-0.5 font-bold text-[#FF7A82]">
                 {team.name}
+              </span>
+              <span className="rounded border border-[#E11D2E]/35 bg-white px-2 py-0.5 font-semibold text-[#B91C1C]">
+                Temp. {getMatchSeason(match)}
               </span>
               <span className="inline-flex items-center gap-1">
                 <Calendar className="h-3 w-3" />

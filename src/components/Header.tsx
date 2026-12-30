@@ -9,6 +9,7 @@ import {
 import { APP_CONFIG } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { useMatches } from '../context/MatchContext';
+import { SeasonSelector } from './SeasonSelector';
 import type { TeamId } from '../types';
 
 export function Header() {
@@ -48,9 +49,9 @@ export function Header() {
                 <span className="text-base font-extrabold tracking-tight text-[#1A0B0D] sm:text-lg">
                   {APP_CONFIG.appName}
                 </span>
-                <span className="hidden rounded border border-[#1A0B0D]/15 bg-white px-1.5 py-0.5 font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#1A0B0D]/75 sm:inline-block">
-                  {APP_CONFIG.season}
-                </span>
+                <div className="hidden sm:block">
+                  <SeasonSelector variant="compact" />
+                </div>
               </div>
               <p className="truncate text-[11px] font-medium text-[#2A1518]/65 sm:text-xs">
                 {APP_CONFIG.clubName} <span className="text-[#1A0B0D]/30">|</span>{' '}

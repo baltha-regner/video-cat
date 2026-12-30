@@ -13,10 +13,11 @@ import { APP_CONFIG } from '../config';
 import { useMatches } from '../context/MatchContext';
 import { FieldSchematic } from '../components/FieldSchematic';
 import { ResultBadge } from '../components/ResultBadge';
-import { computeTeamKPIs, formatMatchDate, getMatchResult } from '../utils/stats';
+import { SeasonSelector } from '../components/SeasonSelector';
+import { computeTeamKPIs, formatMatchDate, formatSeasonLabel, getMatchResult } from '../utils/stats';
 
 export function LandingPage() {
-  const { matches, teams, getTeamMatches, analystMode, openImportModal } = useMatches();
+  const { matches, teams, selectedSeason, getTeamMatches, analystMode, openImportModal } = useMatches();
 
   const totalClips = matches.reduce((sum, m) => sum + m.clips.length, 0);
   const activeTeamsCount = teams.filter(
@@ -50,6 +51,9 @@ export function LandingPage() {
             </span>
             <span className="rounded border border-[#1A0B0D]/15 bg-[#F8FAFC] px-2.5 py-0.5 font-mono-tech text-[11px] font-medium text-[#2A1518]/75">
               {APP_CONFIG.department}
+            </span>
+            <span className="rounded border border-[#E11D2E]/35 bg-white px-2.5 py-0.5 font-mono-tech text-[11px] font-semibold text-[#B91C1C]">
+              {formatSeasonLabel(selectedSeason)}
             </span>
           </div>
 
@@ -105,7 +109,7 @@ export function LandingPage() {
 
       {/* Team Selector Section */}
       <section className="mt-8">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <p className="font-mono-tech text-[11px] font-semibold uppercase tracking-widest text-[#B91C1C]">
               SELECCIÓN DE CATEGORÍA
@@ -115,32 +119,36 @@ export function LandingPage() {
             </h2>
           </div>
 
-          {analystMode && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Link
-                to="/admin"
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-3 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C]"
-              >
-                <LayoutList className="h-3.5 w-3.5" />
-                Gestionar partidos
-              </Link>
-              <Link
-                to="/admin?tab=equipos"
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D] bg-white px-3 py-2 text-xs font-semibold text-[#1A0B0D] transition-colors hover:bg-[#F4F6F8]"
-              >
-                <Layers className="h-3.5 w-3.5 text-[#B91C1C]" />
-                Gestionar equipos
-              </Link>
-              <button
-                type="button"
-                onClick={() => openImportModal()}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#B91C1C] bg-[#1A0B0D] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3A1519] cursor-pointer"
-              >
-                <Upload className="h-3.5 w-3.5 text-[#FF7A82]" />
-                Importar partido (JSON)
-              </button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <SeasonSelector variant="pills" showCounts />
+
+            {analystMode && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  to="/admin"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-3 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C]"
+                >
+                  <LayoutList className="h-3.5 w-3.5" />
+                  Gestionar partidos
+                </Link>
+                <Link
+                  to="/admin?tab=equipos"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D] bg-white px-3 py-2 text-xs font-semibold text-[#1A0B0D] transition-colors hover:bg-[#F4F6F8]"
+                >
+                  <Layers className="h-3.5 w-3.5 text-[#B91C1C]" />
+                  Gestionar equipos
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => openImportModal()}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#B91C1C] bg-[#1A0B0D] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3A1519] cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5 text-[#FF7A82]" />
+                  Importar partido (JSON)
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

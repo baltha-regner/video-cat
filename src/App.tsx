@@ -1,7 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { APP_CONFIG } from './config';
 import { AuthProvider } from './context/AuthContext';
-import { MatchProvider } from './context/MatchContext';
+import { MatchProvider, useMatches } from './context/MatchContext';
 import { Header } from './components/Header';
 import { ImportModal } from './components/ImportModal';
 import { RequireAuth } from './components/RequireAuth';
@@ -11,8 +11,10 @@ import { MatchViewPage } from './pages/MatchViewPage';
 import { LoginPage } from './pages/LoginPage';
 import { AdminPage } from './pages/AdminPage';
 import { MatchEditorPage } from './pages/MatchEditorPage';
+import { formatSeasonLabel } from './utils/stats';
 
 function Footer() {
+  const { selectedSeason } = useMatches();
   return (
     <footer className="mt-12 border-t border-[#1A0B0D]/12 bg-[#F8FAFC]/85">
       <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-5 text-center text-xs text-[#2A1518]/60 sm:flex-row sm:px-6 sm:text-left">
@@ -21,7 +23,7 @@ function Footer() {
           {APP_CONFIG.clubName} · {APP_CONFIG.department}
         </p>
         <p className="font-mono-tech text-[11px]">
-          {APP_CONFIG.season} · Hockey sobre Césped
+          {formatSeasonLabel(selectedSeason)} · Hockey sobre Césped
         </p>
       </div>
     </footer>

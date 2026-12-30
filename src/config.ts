@@ -7,6 +7,8 @@ export const APP_CONFIG: AppConfig = {
   clubShort: 'CAT',
   department: 'Área Videoanálisis',
   season: 'Temporada 2026',
+  defaultSeason: '2026',
+  defaultSeasons: ['2027', '2026'],
   contactNote: 'Base de datos táctica y biblioteca de video — Hockey sobre Césped',
   teams: [
     {

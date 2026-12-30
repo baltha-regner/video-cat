@@ -17,12 +17,15 @@ import { createCorteStatsTemplate, parseCorteStatsJson } from '../utils/cortesta
 export function ImportModal() {
   const {
     teams,
+    selectedSeason,
+    defaultSeason,
     importModalOpen,
     importDefaultTeamId,
     closeImportModal,
     importMatches,
     exportAllMatchesJson,
   } = useMatches();
+  const activeTemplateSeason = selectedSeason !== 'all' ? selectedSeason : defaultSeason;
   const { isAdmin } = useAuth();
 
   const [selectedTeamId, setSelectedTeamId] = useState<TeamId>(
@@ -114,7 +117,7 @@ export function ImportModal() {
   };
 
   const handleDownloadTemplate = () => {
-    const template = createCorteStatsTemplate(selectedTeamId);
+    const template = createCorteStatsTemplate(selectedTeamId, activeTemplateSeason);
     const blob = new Blob([JSON.stringify(template, null, 2)], {
       type: 'application/json;charset=utf-8',
     });
@@ -129,7 +132,7 @@ export function ImportModal() {
   };
 
   const handleFillSample = () => {
-    const template = createCorteStatsTemplate(selectedTeamId);
+    const template = createCorteStatsTemplate(selectedTeamId, activeTemplateSeason);
     setJsonInput(JSON.stringify(template, null, 2));
     setError(null);
     setSuccessMsg(null);

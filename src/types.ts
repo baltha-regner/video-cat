@@ -107,9 +107,17 @@ export interface Match {
   clips: VideoClip[];
   analystNotes: AnalystNote[];
   analyst?: string;
+  season?: string;
   cortestatsVersion?: string;
   /** Runtime metadata to distinguish bundled matches.json vs locally imported matches */
   source?: 'bundled' | 'local';
+}
+
+export type SeasonFilter = string; // 4-digit year e.g. '2026' | '2027', or 'all'
+
+export interface PortalSettings {
+  seasons: string[];
+  defaultSeason: string;
 }
 
 export interface TeamConfig {
@@ -131,6 +139,8 @@ export interface AppConfig {
   clubShort: string;
   department: string;
   season: string;
+  defaultSeason: string;
+  defaultSeasons: string[];
   contactNote: string;
   teams: TeamConfig[];
 }

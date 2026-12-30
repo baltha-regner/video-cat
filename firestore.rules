@@ -42,6 +42,7 @@ rules_version = '2';
 //   - analystNotes: list (required, max 30 items)
 //       Note: Same CEL loop limitation applies to analystNotes elements.
 //   - analyst: string (optional, 0..120 chars)
+//   - season: string (optional, 4-digit year matching ^20[0-9]{2}$)
 //   - cortestatsVersion: string (optional, 0..20 chars)
 //   NOTE: Runtime-only field `source` ('bundled' | 'local') is intentionally disallowed.
 //
@@ -59,6 +60,14 @@ rules_version = '2';
 //   - tournamentDefault: string (required, 0..120 chars)
 //   - coach: string (optional, 0..100 chars)
 //   - order: int (optional, 0..999)
+//
+// Collection: /settings/{docId}
+// Document ID: strictly 'portal' (/settings/portal)
+// Read access: Public portal reads configured seasons & defaultSeason (allow read: if docId == 'portal')
+// Write access: Authenticated admins listed in /admins/{request.auth.uid} only (create/update); delete denied
+// Fields:
+//   - seasons: list (required, 1..20 items; each a 4-digit string matching ^20[0-9]{2}$)
+//   - defaultSeason: string (required, 4-digit string matching ^20[0-9]{2}$, must be in seasons)
 //
 // Collection: /admins/{uid}
 // Document ID: Firebase Auth UID
@@ -144,6 +153,13 @@ service cloud.firestore {
       return dateStr is string &&
              dateStr.size() == 10 &&
              dateStr.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    // Validates 4-digit season year string (2000..2099)
+    function isValidSeason(s) {
+      return s is string &&
+             s.size() == 4 &&
+             s.matches('^20[0-9]{2}$');
     }
 
     function isValidList(listVal, maxSize) {
@@ -319,6 +335,7 @@ service cloud.firestore {
                'opponentShort',
                'venue',
                'analyst',
+               'season',
                'cortestatsVersion'
              ]) &&
              isValidString(data.id, 1, 120) &&
@@ -332,6 +349,7 @@ service cloud.firestore {
              isValidVenueType(data.venueType) &&
              isValidOptionalString(data, 'venue', 0, 120) &&
              isValidOptionalString(data, 'analyst', 0, 120) &&
+             (!('season' in data) || isValidSeason(data.season)) &&
              isValidOptionalString(data, 'cortestatsVersion', 0, 20) &&
              isValidScore(data.score) &&
              isValidQuartersList(data.quarters) &&
@@ -339,6 +357,40 @@ service cloud.firestore {
              isValidVideo(data.video) &&
              isValidList(data.clips, 200) &&
              isValidList(data.analystNotes, 30);
+    }
+
+    function isValidSeasonsList(seasons) {
+      return seasons is list &&
+             seasons.size() >= 1 &&
+             seasons.size() <= 20 &&
+             (seasons.size() < 1 || isValidSeason(seasons[0])) &&
+             (seasons.size() < 2 || isValidSeason(seasons[1])) &&
+             (seasons.size() < 3 || isValidSeason(seasons[2])) &&
+             (seasons.size() < 4 || isValidSeason(seasons[3])) &&
+             (seasons.size() < 5 || isValidSeason(seasons[4])) &&
+             (seasons.size() < 6 || isValidSeason(seasons[5])) &&
+             (seasons.size() < 7 || isValidSeason(seasons[6])) &&
+             (seasons.size() < 8 || isValidSeason(seasons[7])) &&
+             (seasons.size() < 9 || isValidSeason(seasons[8])) &&
+             (seasons.size() < 10 || isValidSeason(seasons[9])) &&
+             (seasons.size() < 11 || isValidSeason(seasons[10])) &&
+             (seasons.size() < 12 || isValidSeason(seasons[11])) &&
+             (seasons.size() < 13 || isValidSeason(seasons[12])) &&
+             (seasons.size() < 14 || isValidSeason(seasons[13])) &&
+             (seasons.size() < 15 || isValidSeason(seasons[14])) &&
+             (seasons.size() < 16 || isValidSeason(seasons[15])) &&
+             (seasons.size() < 17 || isValidSeason(seasons[16])) &&
+             (seasons.size() < 18 || isValidSeason(seasons[17])) &&
+             (seasons.size() < 19 || isValidSeason(seasons[18])) &&
+             (seasons.size() < 20 || isValidSeason(seasons[19]));
+    }
+
+    function isValidPortalSettings(data) {
+      return hasRequiredFields(data, ['seasons', 'defaultSeason']) &&
+             hasOnlyAllowedFields(data, ['seasons', 'defaultSeason']) &&
+             isValidSeasonsList(data.seasons) &&
+             isValidSeason(data.defaultSeason) &&
+             data.defaultSeason in data.seasons;
     }
 
     // ===============================================================
@@ -365,6 +417,15 @@ service cloud.firestore {
                        isValidTeam(request.resource.data, teamId) &&
                        areImmutableFieldsUnchanged(['id']);
       allow delete: if isAdmin();
+    }
+
+    // Public portal settings strictly scoped to /settings/portal; writes restricted to admins
+    match /settings/{docId} {
+      allow read: if docId == 'portal';
+      allow create, update: if docId == 'portal' &&
+                               isAdmin() &&
+                               isValidPortalSettings(request.resource.data);
+      allow delete: if false;
     }
 
     // Admin allowlist managed strictly via Firebase Console / Admin SDK

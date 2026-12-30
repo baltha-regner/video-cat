@@ -96,6 +96,21 @@ export function formatMatchDate(isoDate: string): string {
     .replace('.', '');
 }
 
+export function getMatchSeason(match: Match): string {
+  if (match.season && /^20\d{2}$/.test(match.season.trim())) {
+    return match.season.trim();
+  }
+  if (/^20\d{2}/.test(match.date)) {
+    return match.date.slice(0, 4);
+  }
+  return String(new Date().getFullYear());
+}
+
+export function formatSeasonLabel(season: string): string {
+  if (season === 'all') return 'Todas las temporadas';
+  return `Temporada ${season}`;
+}
+
 export function formatPercent(part: number, total: number): string {
   if (total <= 0) return '0%';
   return `${Math.round((part / total) * 100)}%`;
