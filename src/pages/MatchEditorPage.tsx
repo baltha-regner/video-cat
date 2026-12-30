@@ -20,7 +20,7 @@ import {
   Trash2,
   Video,
 } from 'lucide-react';
-import { APP_CONFIG, getTeamById } from '../config';
+import { APP_CONFIG } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { useMatches } from '../context/MatchContext';
 import {
@@ -49,8 +49,11 @@ function parseTimestampInput(value: string): number {
   return 0;
 }
 
-function createEmptyMatch(defaultTeamId?: TeamId): Match {
-  const team = getTeamById(defaultTeamId) ?? APP_CONFIG.teams[0];
+function createEmptyMatch(defaultTeamId: TeamId | undefined, availableTeams: { id: TeamId; tournamentDefault: string }[]): Match {
+  const team =
+    availableTeams.find((t) => t.id === defaultTeamId) ??
+    availableTeams[0] ??
+    APP_CONFIG.teams[0];
   const today = new Date().toISOString().slice(0, 10);
   const rand = Math.random().toString(36).slice(2, 6);
   return {
@@ -119,7 +122,7 @@ export function MatchEditorPage() {
     teamId?: string;
     matchId?: string;
   }>();
-  const { getMatchById, saveMatch } = useMatches();
+  const { teams, getTeamById, getMatchById, saveMatch } = useMatches();
   const { isAdmin } = useAuth();
 
   const isEditing = Boolean(routeMatchId);
@@ -129,7 +132,7 @@ export function MatchEditorPage() {
     if (existingMatch) {
       return JSON.parse(JSON.stringify(existingMatch)) as Match;
     }
-    return createEmptyMatch(routeTeamId as TeamId | undefined);
+    return createEmptyMatch(routeTeamId as TeamId | undefined, teams);
   });
 
   // Track raw timestamp strings per clip id so typing "08:42" feels natural
@@ -551,7 +554,7 @@ export function MatchEditorPage() {
                 }}
                 className={INPUT_CLS}
               >
-                {APP_CONFIG.teams.map((t) => (
+                {teams.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.code} · {t.name}
                   </option>
@@ -682,7 +685,7 @@ export function MatchEditorPage() {
           </div>
         </section>
 
-        {/* SECTION 2: Marcador, Cuartos y Estadísticas CorteStats */}
+        {/* SECTION 2: Marcador, Cuartos y Estadísticas */}
         <section id="sec-stats" className="bp-panel scroll-mt-20 overflow-hidden rounded-xl">
           <div className="flex items-center justify-between gap-2 border-b border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3">
             <div className="flex items-center gap-2">
@@ -690,7 +693,7 @@ export function MatchEditorPage() {
                 <BarChart3 className="h-3.5 w-3.5" />
               </span>
               <h2 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
-                2. Marcador, Cuartos y Estadísticas CorteStats
+                2. Marcador, Cuartos y Estadísticas
               </h2>
             </div>
 

@@ -95,7 +95,7 @@ export function MatchStatsPanel({ match }: MatchStatsPanelProps) {
               Estadísticas del Partido
             </h2>
             <p className="font-mono-tech text-[10px] text-[#2A1518]/60">
-              CORTE_STATS v{match.cortestatsVersion ?? '2.4'}
+              RESUMEN ESTADÍSTICO
             </p>
           </div>
         </div>

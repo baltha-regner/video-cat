@@ -6,7 +6,7 @@ import {
   LogOut,
   Upload,
 } from 'lucide-react';
-import { APP_CONFIG, getTeamById } from '../config';
+import { APP_CONFIG } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { useMatches } from '../context/MatchContext';
 import type { TeamId } from '../types';
@@ -15,9 +15,9 @@ export function Header() {
   const location = useLocation();
   const navigate = useNavigate();
   const { teamId } = useParams<{ teamId?: string }>();
-  const currentTeam = getTeamById(teamId);
   const { user, signOut } = useAuth();
-  const { openImportModal } = useMatches();
+  const { openImportModal, getTeamById } = useMatches();
+  const currentTeam = getTeamById(teamId);
 
   const isHome = location.pathname === '/';
 

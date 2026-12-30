@@ -1,4 +1,4 @@
-import type { AppConfig, TeamConfig, TeamId } from './types';
+import type { AppConfig, TeamConfig } from './types';
 
 export const APP_CONFIG: AppConfig = {
   appName: 'Video CAT',
@@ -7,7 +7,6 @@ export const APP_CONFIG: AppConfig = {
   clubShort: 'CAT',
   department: 'Área Videoanálisis',
   season: 'Temporada 2026',
-  cortestatsIntegrationLabel: 'Formato CorteStats v2',
   contactNote: 'Base de datos táctica y biblioteca de video — Hockey sobre Césped',
   teams: [
     {
@@ -19,6 +18,7 @@ export const APP_CONFIG: AppConfig = {
       branch: 'Damas',
       coach: 'Cuerpo Técnico Damas Blanca',
       tournamentDefault: 'Torneo Oficial Damas A',
+      order: 0,
     },
     {
       id: 'primera-damas-roja',
@@ -29,6 +29,7 @@ export const APP_CONFIG: AppConfig = {
       branch: 'Damas',
       coach: 'Cuerpo Técnico Damas Roja',
       tournamentDefault: 'Torneo Oficial Damas B1',
+      order: 1,
     },
     {
       id: 'primera-caballeros',
@@ -39,6 +40,7 @@ export const APP_CONFIG: AppConfig = {
       branch: 'Caballeros',
       coach: 'Cuerpo Técnico Caballeros',
       tournamentDefault: 'Torneo Oficial Caballeros',
+      order: 2,
     },
     {
       id: 'sub-16',
@@ -49,6 +51,7 @@ export const APP_CONFIG: AppConfig = {
       branch: 'Formativas',
       coach: 'Staff Juveniles',
       tournamentDefault: 'Torneo Oficial Juveniles',
+      order: 3,
     },
     {
       id: 'sub-14',
@@ -59,6 +62,7 @@ export const APP_CONFIG: AppConfig = {
       branch: 'Formativas',
       coach: 'Staff Juveniles',
       tournamentDefault: 'Torneo Oficial Juveniles',
+      order: 4,
     },
     {
       id: 'sub-12',
@@ -69,11 +73,12 @@ export const APP_CONFIG: AppConfig = {
       branch: 'Formativas',
       coach: 'Staff Infantiles',
       tournamentDefault: 'Encuentros Oficiales FACHSC',
+      order: 5,
     },
   ],
 };
 
 export function getTeamById(teamId: string | undefined): TeamConfig | undefined {
   if (!teamId) return undefined;
-  return APP_CONFIG.teams.find((t) => t.id === (teamId as TeamId));
+  return APP_CONFIG.teams.find((t) => t.id === teamId);
 }

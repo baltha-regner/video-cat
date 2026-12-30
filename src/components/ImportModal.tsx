@@ -9,7 +9,6 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { APP_CONFIG } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { useMatches } from '../context/MatchContext';
 import type { TeamId } from '../types';
@@ -17,6 +16,7 @@ import { createCorteStatsTemplate, parseCorteStatsJson } from '../utils/cortesta
 
 export function ImportModal() {
   const {
+    teams,
     importModalOpen,
     importDefaultTeamId,
     closeImportModal,
@@ -26,7 +26,7 @@ export function ImportModal() {
   const { isAdmin } = useAuth();
 
   const [selectedTeamId, setSelectedTeamId] = useState<TeamId>(
-    importDefaultTeamId ?? 'primera-damas-blanca'
+    importDefaultTeamId ?? teams[0]?.id ?? 'primera-damas-blanca'
   );
   const [jsonInput, setJsonInput] = useState('');
   const [importing, setImporting] = useState(false);
@@ -79,11 +79,15 @@ export function ImportModal() {
     }
 
     if (!jsonInput.trim()) {
-      setError('Pegá un JSON exportado desde CorteStats o cargá un archivo .json.');
+      setError('Pegá un JSON de partido o cargá un archivo .json.');
       return;
     }
 
-    const result = parseCorteStatsJson(jsonInput, selectedTeamId);
+    const result = parseCorteStatsJson(
+      jsonInput,
+      selectedTeamId,
+      teams.map((t) => t.id)
+    );
     if (!result.ok) {
       setError(result.error);
       return;
@@ -117,7 +121,7 @@ export function ImportModal() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `cortestats-plantilla-${selectedTeamId}.json`;
+    link.download = `video-cat-plantilla-${selectedTeamId}.json`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -150,7 +154,7 @@ export function ImportModal() {
                 id="import-modal-title"
                 className="text-base font-bold tracking-tight text-[#1A0B0D]"
               >
-                Importar partido CorteStats (JSON)
+                Importar partido (JSON)
               </h2>
               <p className="text-xs text-[#2A1518]/65">
                 Los partidos importados se guardan directamente en Firebase en tiempo real.
@@ -184,7 +188,7 @@ export function ImportModal() {
                 onChange={(e) => setSelectedTeamId(e.target.value as TeamId)}
                 className="w-full rounded-md border border-[#1A0B0D]/20 bg-white px-3 py-2 text-sm font-medium text-[#1A0B0D] focus:border-[#B91C1C] focus:outline-none"
               >
-                {APP_CONFIG.teams.map((t) => (
+                {teams.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.code} · {t.name}
                   </option>
@@ -227,7 +231,7 @@ export function ImportModal() {
               className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-[#1A0B0D]/30 bg-[#F8FAFC] px-4 py-3 text-xs font-semibold text-[#1A0B0D] transition-colors hover:border-[#B91C1C] hover:bg-[#E11D2E]/8 cursor-pointer"
             >
               <Upload className="h-4 w-4 text-[#B91C1C]" />
-              Seleccionar archivo .json exportado desde CorteStats
+              Seleccionar archivo .json de partido
             </button>
           </div>
 

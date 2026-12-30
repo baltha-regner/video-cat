@@ -18,7 +18,7 @@ import {
   Upload,
   Youtube,
 } from 'lucide-react';
-import { APP_CONFIG, getTeamById } from '../config';
+import { APP_CONFIG } from '../config';
 import { useMatches } from '../context/MatchContext';
 import { ResultBadge } from '../components/ResultBadge';
 import type { MatchResult, TeamId } from '../types';
@@ -34,14 +34,16 @@ type ResultFilter = 'all' | MatchResult;
 export function TeamDashboardPage() {
   const { teamId } = useParams<{ teamId: string }>();
   const navigate = useNavigate();
-  const team = getTeamById(teamId);
 
   const {
+    teams,
+    getTeamById,
     getTeamMatches,
     analystMode,
     openImportModal,
     exportAllMatchesJson,
   } = useMatches();
+  const team = getTeamById(teamId);
 
   const [tournamentFilter, setTournamentFilter] = useState<string>('all');
   const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
@@ -129,7 +131,7 @@ export function TeamDashboardPage() {
             }}
             className="rounded-md border border-[#1A0B0D]/18 bg-white px-3 py-1.5 text-xs font-semibold text-[#1A0B0D] focus:border-[#B91C1C] focus:outline-none"
           >
-            {APP_CONFIG.teams.map((t) => (
+            {teams.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.code} · {t.name}
               </option>
@@ -391,9 +393,8 @@ export function TeamDashboardPage() {
               Todavía no hay partidos cargados para {team.name}
             </h3>
             <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#2A1518]/65 sm:text-sm">
-              Agregá partidos en <code className="font-mono-tech font-semibold">src/data/matches.json</code>{' '}
-              o activá el <strong>Modo Analista</strong> en la barra superior para importar un JSON
-              exportado desde CorteStats.
+              Cargá un partido desde el panel de gestión o importá un archivo JSON con los datos
+              del encuentro.
             </p>
             {analystMode && (
               <button
@@ -476,7 +477,7 @@ export function TeamDashboardPage() {
                         </div>
                       </div>
 
-                      {/* Middle: Compact CorteStats Metrics */}
+                      {/* Middle: Compact Match Metrics */}
                       <div className="grid grid-cols-3 gap-2 border-t border-[#1A0B0D]/10 pt-3 font-mono-tech sm:w-auto lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
                         <div className="rounded-md bg-[#F8FAFC] px-2.5 py-1.5 text-center border border-[#1A0B0D]/8">
                           <span className="block text-[9px] uppercase text-[#2A1518]/55">

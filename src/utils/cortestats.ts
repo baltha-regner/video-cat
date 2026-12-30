@@ -73,12 +73,15 @@ function normalizeVenueType(raw: unknown): VenueType {
 
 function normalizeSingleMatch(
   raw: Record<string, unknown>,
-  defaultTeamId?: TeamId
+  defaultTeamId?: TeamId,
+  validTeamIds?: Set<string>
 ): Match {
+  const allowed = validTeamIds ?? VALID_TEAM_IDS;
   const rawTeamId = asString(raw.teamId ?? raw.categoria ?? defaultTeamId);
-  const teamId: TeamId = VALID_TEAM_IDS.has(rawTeamId)
-    ? (rawTeamId as TeamId)
-    : defaultTeamId ?? 'primera-damas-blanca';
+  const teamId: TeamId =
+    rawTeamId && allowed.has(rawTeamId)
+      ? rawTeamId
+      : defaultTeamId ?? 'primera-damas-blanca';
 
   const opponent = asString(raw.opponent ?? raw.rival);
   if (!opponent) {
@@ -230,7 +233,7 @@ function normalizeSingleMatch(
     },
     clips,
     analystNotes,
-    analyst: asString(raw.analyst ?? raw.analista) || 'Importado vía CorteStats',
+    analyst: asString(raw.analyst ?? raw.analista) || 'Importado vía JSON',
     cortestatsVersion: asString(raw.cortestatsVersion) || '2.4',
     source: 'local',
   };
@@ -238,7 +241,8 @@ function normalizeSingleMatch(
 
 export function parseCorteStatsJson(
   jsonText: string,
-  defaultTeamId?: TeamId
+  defaultTeamId?: TeamId,
+  validTeamIds?: string[]
 ): ParseImportResult | ParseImportError {
   try {
     const parsed = JSON.parse(jsonText) as unknown;
@@ -263,17 +267,19 @@ export function parseCorteStatsJson(
       return { ok: false, error: 'No se encontraron partidos dentro del archivo JSON.' };
     }
 
+    const allowedSet = validTeamIds && validTeamIds.length > 0 ? new Set(validTeamIds) : VALID_TEAM_IDS;
+
     const matches = items.map((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) {
         throw new Error('Cada elemento del JSON debe ser un objeto de partido válido.');
       }
-      return normalizeSingleMatch(item as Record<string, unknown>, defaultTeamId);
+      return normalizeSingleMatch(item as Record<string, unknown>, defaultTeamId, allowedSet);
     });
 
     return { ok: true, matches };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Error de formato JSON.';
-    return { ok: false, error: `No se pudo leer el archivo CorteStats: ${message}` };
+    return { ok: false, error: `No se pudo leer el archivo JSON: ${message}` };
   }
 }
 
@@ -327,7 +333,7 @@ export function createCorteStatsTemplate(teamId: TeamId = 'primera-damas-blanca'
         timestampSeconds: 450,
         outcome: 'Gol jugada',
         players: ['#9 Delantera'],
-        note: 'Ejemplo exportado desde CorteStats.',
+        note: 'Ejemplo de jugada cargada desde JSON.',
       },
       {
         id: 'clip-02',

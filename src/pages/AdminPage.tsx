@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useMemo, useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Check,
   CheckCircle2,
   Clapperboard,
@@ -10,25 +12,41 @@ import {
   Database,
   Download,
   Eye,
+  Layers,
+  LayoutList,
   Loader2,
   LogOut,
   Pencil,
   Plus,
   RefreshCw,
+  Save,
   Search,
   ShieldAlert,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
-import { APP_CONFIG, getTeamById } from '../config';
+import { APP_CONFIG } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { useMatches } from '../context/MatchContext';
 import { ResultBadge } from '../components/ResultBadge';
 import { firebaseProjectId } from '../lib/firebase';
-import type { Match, TeamId } from '../types';
+import { slugifyTeamId } from '../services/teamsService';
+import type { Match, TeamConfig, TeamId } from '../types';
 import { formatMatchDate, getMatchResult } from '../utils/stats';
 import { isPlaceholderUrl, parseYouTubeUrl } from '../utils/video';
+
+type AdminTab = 'partidos' | 'equipos';
+type TeamBranch = TeamConfig['branch'];
+
+const BRANCHES: readonly TeamBranch[] = ['Damas', 'Caballeros', 'Formativas', 'Mixto'] as const;
+
+const INPUT_CLS =
+  'w-full rounded-md border border-[#1A0B0D]/20 bg-white px-3 py-2 text-sm text-[#1A0B0D] placeholder:text-[#2A1518]/35 focus:border-[#B91C1C] focus:outline-none';
+const INPUT_MONO_CLS = `${INPUT_CLS} font-mono-tech`;
+const LABEL_CLS =
+  'mb-1 block font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#2A1518]/70';
 
 function getVideoBadge(match: Match): { label: string; cls: string } {
   const url = match.video.youtubeUrl || match.video.youtubePlaylistUrl || '';
@@ -57,20 +75,57 @@ function getVideoBadge(match: Match): { label: string; cls: string } {
   };
 }
 
+interface TeamFormState {
+  isNew: boolean;
+  id: string;
+  code: string;
+  name: string;
+  shortName: string;
+  division: string;
+  branch: TeamBranch;
+  tournamentDefault: string;
+  coach: string;
+  order: number;
+}
+
+function createEmptyTeamForm(nextOrder: number): TeamFormState {
+  return {
+    isNew: true,
+    id: '',
+    code: `CAT-${String(nextOrder + 1).padStart(2, '0')}`,
+    name: '',
+    shortName: '',
+    division: '',
+    branch: 'Damas',
+    tournamentDefault: 'Torneo Oficial',
+    coach: '',
+    order: nextOrder,
+  };
+}
+
 export function AdminPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: AdminTab = searchParams.get('tab') === 'equipos' ? 'equipos' : 'partidos';
+
   const flashMessage = (location.state as { flash?: string } | null)?.flash;
 
   const { user, isAdmin, adminCheckPending, refreshAdminStatus, signOut } = useAuth();
   const {
     matches,
+    teams,
+    teamsInFirestore,
+    getTeamById,
     loadingMatches,
     syncError,
     openImportModal,
     exportAllMatchesJson,
     deleteMatch,
     duplicateMatch,
+    saveTeam,
+    deleteTeam,
+    reorderTeams,
     seedSampleMatches,
   } = useMatches();
 
@@ -83,6 +138,20 @@ export function AdminPage() {
   const [uidCopied, setUidCopied] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  // Team management state
+  const [teamForm, setTeamForm] = useState<TeamFormState | null>(null);
+  const [savingTeam, setSavingTeam] = useState(false);
+  const [confirmDeleteTeamId, setConfirmDeleteTeamId] = useState<string | null>(null);
+  const [busyTeamId, setBusyTeamId] = useState<string | null>(null);
+
+  const matchCountsByTeam = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of matches) {
+      map.set(m.teamId, (map.get(m.teamId) ?? 0) + 1);
+    }
+    return map;
+  }, [matches]);
 
   const filteredMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -99,6 +168,16 @@ export function AdminPage() {
       return true;
     });
   }, [matches, teamFilter, searchQuery]);
+
+  const switchTab = (tab: AdminTab) => {
+    setActionError(null);
+    setActionSuccess(null);
+    if (tab === 'equipos') {
+      setSearchParams({ tab: 'equipos' });
+    } else {
+      setSearchParams({});
+    }
+  };
 
   const handleCopyUid = async () => {
     if (!user?.uid) return;
@@ -160,15 +239,13 @@ export function AdminPage() {
         navigate(`/admin/editar/${cloned.id}`);
       }
     } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'No se pudo duplicar el partido.'
-      );
+      setActionError(err instanceof Error ? err.message : 'No se pudo duplicar el partido.');
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleDelete = async (matchId: string) => {
+  const handleDeleteMatch = async (matchId: string) => {
     if (!isAdmin) {
       setActionError('Necesitás permisos de administrador para eliminar partidos.');
       return;
@@ -181,11 +258,141 @@ export function AdminPage() {
       setConfirmDeleteId(null);
       setActionSuccess('Partido eliminado de Firebase en tiempo real.');
     } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'No se pudo eliminar el partido.'
-      );
+      setActionError(err instanceof Error ? err.message : 'No se pudo eliminar el partido.');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const startCreateTeam = () => {
+    setActionError(null);
+    setActionSuccess(null);
+    setConfirmDeleteTeamId(null);
+    setTeamForm(createEmptyTeamForm(teams.length));
+  };
+
+  const startEditTeam = (team: TeamConfig, idx: number) => {
+    setActionError(null);
+    setActionSuccess(null);
+    setConfirmDeleteTeamId(null);
+    setTeamForm({
+      isNew: false,
+      id: team.id,
+      code: team.code,
+      name: team.name,
+      shortName: team.shortName,
+      division: team.division,
+      branch: team.branch,
+      tournamentDefault: team.tournamentDefault,
+      coach: team.coach ?? '',
+      order: typeof team.order === 'number' ? team.order : idx,
+    });
+  };
+
+  const handleSaveTeam = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!teamForm) return;
+    if (!isAdmin) {
+      setActionError('Necesitás permisos de administrador para guardar equipos.');
+      return;
+    }
+
+    const name = teamForm.name.trim();
+    const code = teamForm.code.trim();
+    if (!name) {
+      setActionError('Completá el nombre del equipo.');
+      return;
+    }
+    if (!code) {
+      setActionError('Completá el código del equipo (ej. CAT-01).');
+      return;
+    }
+
+    let teamId = teamForm.id;
+    if (teamForm.isNew) {
+      const baseSlug = slugifyTeamId(name);
+      const existingIds = new Set(teams.map((t) => t.id));
+      let candidate = baseSlug;
+      let suffix = 2;
+      while (existingIds.has(candidate)) {
+        candidate = `${baseSlug}-${suffix}`;
+        suffix++;
+      }
+      teamId = candidate;
+    }
+
+    const payload: TeamConfig = {
+      id: teamId,
+      code,
+      name,
+      shortName: teamForm.shortName.trim() || name,
+      division: teamForm.division.trim(),
+      branch: teamForm.branch,
+      tournamentDefault: teamForm.tournamentDefault.trim() || 'Torneo Oficial',
+      coach: teamForm.coach.trim() || undefined,
+      order: teamForm.order,
+    };
+
+    setSavingTeam(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await saveTeam(payload);
+      setTeamForm(null);
+      setActionSuccess(
+        teamForm.isNew
+          ? `Equipo "${payload.name}" creado en Firebase.`
+          : `Equipo "${payload.name}" actualizado en Firebase.`
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? `No se pudo guardar el equipo: ${err.message}`
+          : 'No se pudo guardar el equipo en Firebase.'
+      );
+    } finally {
+      setSavingTeam(false);
+    }
+  };
+
+  const handleDeleteTeam = async (team: TeamConfig) => {
+    if (!isAdmin) {
+      setActionError('Necesitás permisos de administrador para eliminar equipos.');
+      return;
+    }
+    setActionError(null);
+    setActionSuccess(null);
+    setBusyTeamId(team.id);
+    try {
+      await deleteTeam(team.id);
+      setConfirmDeleteTeamId(null);
+      if (teamForm?.id === team.id) setTeamForm(null);
+      setActionSuccess(`Equipo "${team.name}" eliminado de Firebase.`);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'No se pudo eliminar el equipo.'
+      );
+    } finally {
+      setBusyTeamId(null);
+    }
+  };
+
+  const handleMoveTeam = async (index: number, direction: -1 | 1) => {
+    if (!isAdmin) return;
+    const target = index + direction;
+    if (target < 0 || target >= teams.length) return;
+    const next = [...teams];
+    [next[index], next[target]] = [next[target], next[index]];
+    setActionError(null);
+    setBusyTeamId(teams[index].id);
+    try {
+      await reorderTeams(next);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'No se pudo cambiar el orden de los equipos.'
+      );
+    } finally {
+      setBusyTeamId(null);
     }
   };
 
@@ -232,42 +439,99 @@ export function AdminPage() {
               MODO ANALISTA · TIEMPO REAL
             </p>
             <h1 className="mt-0.5 text-2xl font-extrabold tracking-tight text-[#1A0B0D] sm:text-3xl">
-              Gestión de Partidos
+              Panel de Gestión
             </h1>
             <p className="mt-1 text-xs text-[#2A1518]/70 sm:text-sm">
               Todo lo que guardes acá se actualiza al instante en el celular de entrenadores y
-              jugadores, sin publicar ni sincronizar nada.
+              jugadores.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to="/admin/nuevo"
-              className={`inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C] ${
-                !isAdmin ? 'pointer-events-none opacity-50' : ''
+            {activeTab === 'partidos' ? (
+              <>
+                <Link
+                  to="/admin/nuevo"
+                  className={`inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C] ${
+                    !isAdmin ? 'pointer-events-none opacity-50' : ''
+                  }`}
+                >
+                  <Plus className="h-4 w-4" />
+                  Nuevo partido
+                </Link>
+                <button
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() => openImportModal(teamFilter === 'all' ? undefined : teamFilter)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D] bg-[#1A0B0D] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3A1519] disabled:opacity-50 cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5 text-[#FF7A82]" />
+                  Importar JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={exportAllMatchesJson}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D]/20 bg-white px-3.5 py-2 text-xs font-semibold text-[#1A0B0D] transition-colors hover:border-[#1A0B0D] cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Exportar respaldo
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={!isAdmin}
+                onClick={startCreateTeam}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                Nuevo equipo
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <div className="mt-5 flex flex-wrap gap-2 border-t border-[#1A0B0D]/10 pt-4">
+          <button
+            type="button"
+            onClick={() => switchTab('partidos')}
+            className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              activeTab === 'partidos'
+                ? 'border-[#1A0B0D] bg-[#1A0B0D] text-white'
+                : 'border-[#1A0B0D]/15 bg-[#F8FAFC] text-[#2A1518]/75 hover:border-[#1A0B0D]/40 hover:text-[#1A0B0D]'
+            }`}
+          >
+            <LayoutList className="h-3.5 w-3.5" />
+            Partidos
+            <span
+              className={`rounded px-1.5 py-0.5 font-mono-tech text-[10px] ${
+                activeTab === 'partidos' ? 'bg-white/15 text-[#FF7A82]' : 'bg-[#1A0B0D]/8 text-[#1A0B0D]'
               }`}
             >
-              <Plus className="h-4 w-4" />
-              Nuevo partido
-            </Link>
-            <button
-              type="button"
-              disabled={!isAdmin}
-              onClick={() => openImportModal(teamFilter === 'all' ? undefined : teamFilter)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D] bg-[#1A0B0D] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3A1519] disabled:opacity-50 cursor-pointer"
+              {matches.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => switchTab('equipos')}
+            className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              activeTab === 'equipos'
+                ? 'border-[#1A0B0D] bg-[#1A0B0D] text-white'
+                : 'border-[#1A0B0D]/15 bg-[#F8FAFC] text-[#2A1518]/75 hover:border-[#1A0B0D]/40 hover:text-[#1A0B0D]'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            Equipos
+            <span
+              className={`rounded px-1.5 py-0.5 font-mono-tech text-[10px] ${
+                activeTab === 'equipos' ? 'bg-white/15 text-[#FF7A82]' : 'bg-[#1A0B0D]/8 text-[#1A0B0D]'
+              }`}
             >
-              <Upload className="h-3.5 w-3.5 text-[#FF7A82]" />
-              Importar JSON
-            </button>
-            <button
-              type="button"
-              onClick={exportAllMatchesJson}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D]/20 bg-white px-3.5 py-2 text-xs font-semibold text-[#1A0B0D] transition-colors hover:border-[#1A0B0D] cursor-pointer"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Exportar respaldo
-            </button>
-          </div>
+              {teams.length}
+            </span>
+          </button>
         </div>
       </section>
 
@@ -286,7 +550,7 @@ export function AdminPage() {
 
           <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] text-[#2A1518]/65">
             <Database className="h-3.5 w-3.5 text-[#B91C1C]" />
-            {matches.length} {matches.length === 1 ? 'partido' : 'partidos'}
+            {teams.length} equipos · {matches.length} partidos
           </span>
         </div>
 
@@ -302,9 +566,9 @@ export function AdminPage() {
                 <p className="leading-relaxed text-[#2A1518]/85">
                   Por seguridad, solo los UIDs registrados en la colección{' '}
                   <code className="font-mono-tech font-semibold">admins</code> pueden crear, editar
-                  o borrar partidos. En Firebase Console → Firestore Database, creá un documento
-                  en la colección <code className="font-mono-tech font-semibold">admins</code> con
-                  este ID exacto:
+                  o borrar equipos y partidos. En Firebase Console → Firestore Database, creá un
+                  documento en la colección <code className="font-mono-tech font-semibold">admins</code>{' '}
+                  con este ID exacto:
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <code className="break-all rounded border border-amber-500/40 bg-white px-2.5 py-1.5 font-mono-tech text-xs font-bold text-[#1A0B0D]">
@@ -347,7 +611,7 @@ export function AdminPage() {
         )}
 
         {/* Seed sample matches banner when DB is empty */}
-        {isAdmin && !loadingMatches && matches.length === 0 && (
+        {activeTab === 'partidos' && isAdmin && !loadingMatches && matches.length === 0 && (
           <div className="flex flex-col gap-3 rounded-xl border border-[#E11D2E]/35 bg-[#E11D2E]/8 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5">
               <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-[#B91C1C]" />
@@ -379,7 +643,7 @@ export function AdminPage() {
         )}
 
         {/* Flash & Action Feedback */}
-        {flashMessage && (
+        {flashMessage && activeTab === 'partidos' && (
           <div className="flex items-center gap-2 rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/10 px-4 py-3 text-xs font-semibold text-[#15803D]">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>{flashMessage}</span>
@@ -401,159 +665,497 @@ export function AdminPage() {
         )}
       </section>
 
-      {/* Matches List Manager */}
-      <section className="mt-7">
-        <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="font-mono-tech text-[11px] font-semibold uppercase tracking-widest text-[#B91C1C]">
-              BASE DE DATOS
-            </p>
-            <h2 className="text-lg font-extrabold tracking-tight text-[#1A0B0D]">
-              Todos los partidos ({filteredMatches.length})
-            </h2>
-          </div>
+      {/* TAB: PARTIDOS */}
+      {activeTab === 'partidos' && (
+        <section className="mt-7">
+          <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="font-mono-tech text-[11px] font-semibold uppercase tracking-widest text-[#B91C1C]">
+                BASE DE DATOS
+              </p>
+              <h2 className="text-lg font-extrabold tracking-tight text-[#1A0B0D]">
+                Todos los partidos ({filteredMatches.length})
+              </h2>
+            </div>
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <select
-              aria-label="Filtrar por equipo"
-              value={teamFilter}
-              onChange={(e) => setTeamFilter(e.target.value as 'all' | TeamId)}
-              className="rounded-md border border-[#1A0B0D]/18 bg-white px-3 py-1.5 text-xs font-semibold text-[#1A0B0D] focus:border-[#B91C1C] focus:outline-none"
-            >
-              <option value="all">Todos los equipos</option>
-              {APP_CONFIG.teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.code} · {t.name}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <select
+                aria-label="Filtrar por equipo"
+                value={teamFilter}
+                onChange={(e) => setTeamFilter(e.target.value as 'all' | TeamId)}
+                className="rounded-md border border-[#1A0B0D]/18 bg-white px-3 py-1.5 text-xs font-semibold text-[#1A0B0D] focus:border-[#B91C1C] focus:outline-none"
+              >
+                <option value="all">Todos los equipos</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.code} · {t.name}
+                  </option>
+                ))}
+              </select>
 
-            <div className="relative w-full sm:w-56">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#2A1518]/45" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar rival o torneo..."
-                className="w-full rounded-md border border-[#1A0B0D]/18 bg-white py-1.5 pr-3 pl-8 text-xs text-[#1A0B0D] placeholder:text-[#2A1518]/40 focus:border-[#B91C1C] focus:outline-none"
-              />
+              <div className="relative w-full sm:w-56">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#2A1518]/45" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar rival o torneo..."
+                  className="w-full rounded-md border border-[#1A0B0D]/18 bg-white py-1.5 pr-3 pl-8 text-xs text-[#1A0B0D] placeholder:text-[#2A1518]/40 focus:border-[#B91C1C] focus:outline-none"
+                />
+              </div>
             </div>
           </div>
-        </div>
 
-        {loadingMatches ? (
-          <div className="bp-panel flex flex-col items-center justify-center rounded-xl p-10 text-center">
-            <Loader2 className="h-6 w-6 animate-spin text-[#E11D2E]" />
-            <p className="mt-2 font-mono-tech text-xs text-[#2A1518]/65">
-              Cargando partidos desde Firebase...
-            </p>
-          </div>
-        ) : filteredMatches.length === 0 ? (
-          <div className="bp-panel rounded-xl border-dashed p-10 text-center">
-            <p className="text-sm font-semibold text-[#1A0B0D]">
-              No hay partidos para mostrar con ese filtro.
-            </p>
-            {isAdmin && (
-              <Link
-                to={teamFilter === 'all' ? '/admin/nuevo' : `/admin/nuevo/${teamFilter}`}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-4 py-2 text-xs font-bold text-white hover:bg-[#B91C1C]"
+          {loadingMatches ? (
+            <div className="bp-panel flex flex-col items-center justify-center rounded-xl p-10 text-center">
+              <Loader2 className="h-6 w-6 animate-spin text-[#E11D2E]" />
+              <p className="mt-2 font-mono-tech text-xs text-[#2A1518]/65">
+                Cargando partidos desde Firebase...
+              </p>
+            </div>
+          ) : filteredMatches.length === 0 ? (
+            <div className="bp-panel rounded-xl border-dashed p-10 text-center">
+              <p className="text-sm font-semibold text-[#1A0B0D]">
+                No hay partidos para mostrar con ese filtro.
+              </p>
+              {isAdmin && (
+                <Link
+                  to={teamFilter === 'all' ? '/admin/nuevo' : `/admin/nuevo/${teamFilter}`}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-4 py-2 text-xs font-bold text-white hover:bg-[#B91C1C]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Cargar partido
+                </Link>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredMatches.map((match) => {
+                const team = getTeamById(match.teamId);
+                const result = getMatchResult(match);
+                const videoBadge = getVideoBadge(match);
+                const isConfirmingDelete = confirmDeleteId === match.id;
+                const isBusy = busyId === match.id;
+
+                return (
+                  <article
+                    key={match.id}
+                    className="bp-panel rounded-xl p-4 transition-colors hover:border-[#1A0B0D]/30"
+                  >
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      {/* Info */}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 font-mono-tech text-[11px]">
+                          <span className="rounded bg-[#1A0B0D] px-1.5 py-0.5 text-[10px] font-bold text-[#FF7A82]">
+                            {team?.shortName ?? match.teamId}
+                          </span>
+                          <span className="font-semibold text-[#1A0B0D]">
+                            {formatMatchDate(match.date)}
+                          </span>
+                          <span className="text-[#2A1518]/45">·</span>
+                          <span className="text-[#2A1518]/70">{match.tournament}</span>
+                          <span className="rounded border border-[#1A0B0D]/12 bg-[#F8FAFC] px-1.5 py-0.5 text-[#1A0B0D]">
+                            {match.round}
+                          </span>
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap items-center gap-2.5">
+                          <h3 className="text-base font-extrabold text-[#1A0B0D]">
+                            {APP_CONFIG.clubShort}{' '}
+                            <span className="mx-1 font-mono-tech">
+                              {match.score.cat} - {match.score.rival}
+                            </span>{' '}
+                            {match.opponent}
+                          </h3>
+                          <ResultBadge result={result} compact />
+                          <span
+                            className={`rounded border px-2 py-0.5 font-mono-tech text-[10px] font-semibold ${videoBadge.cls}`}
+                          >
+                            {videoBadge.label}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded border border-[#1A0B0D]/12 bg-[#F8FAFC] px-2 py-0.5 font-mono-tech text-[10px] font-semibold text-[#1A0B0D]">
+                            <Clapperboard className="h-3 w-3 text-[#B91C1C]" />
+                            {match.clips.length} clips
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Row Actions */}
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <Link
+                          to={`/equipo/${match.teamId}/partido/${match.id}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#1A0B0D]/18 bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-semibold text-[#1A0B0D] hover:border-[#1A0B0D]"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          Ver
+                        </Link>
+                        <Link
+                          to={`/admin/editar/${match.id}`}
+                          className={`inline-flex items-center gap-1 rounded-md bg-[#1A0B0D] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#3A1519] ${
+                            !isAdmin ? 'pointer-events-none opacity-50' : ''
+                          }`}
+                        >
+                          <Pencil className="h-3.5 w-3.5 text-[#FF7A82]" />
+                          Editar
+                        </Link>
+                        <button
+                          type="button"
+                          disabled={!isAdmin || isBusy}
+                          onClick={() => handleDuplicate(match.id)}
+                          title="Duplicar partido"
+                          className="inline-flex items-center gap-1 rounded-md border border-[#1A0B0D]/18 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1A0B0D] hover:border-[#1A0B0D] disabled:opacity-50 cursor-pointer"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          <span className="hidden sm:inline">Duplicar</span>
+                        </button>
+
+                        {isConfirmingDelete ? (
+                          <div className="inline-flex items-center gap-1 rounded-md border border-[#EF4444]/40 bg-[#EF4444]/10 px-2 py-1">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDeleteMatch(match.id)}
+                              className="inline-flex items-center gap-1 rounded bg-[#EF4444] px-2 py-0.5 text-[11px] font-bold text-white disabled:opacity-60 cursor-pointer"
+                            >
+                              {isBusy && <Loader2 className="h-3 w-3 animate-spin" />}
+                              ¿Confirmar?
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded border border-[#1A0B0D]/15 bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1A0B0D] cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!isAdmin || isBusy}
+                            onClick={() => setConfirmDeleteId(match.id)}
+                            title="Eliminar partido"
+                            className="inline-flex items-center gap-1 rounded-md border border-[#EF4444]/35 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#EF4444]/10 disabled:opacity-50 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Eliminar</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* TAB: EQUIPOS */}
+      {activeTab === 'equipos' && (
+        <section className="mt-7 space-y-5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="font-mono-tech text-[11px] font-semibold uppercase tracking-widest text-[#B91C1C]">
+                CATEGORÍAS DEL CLUB
+              </p>
+              <h2 className="text-lg font-extrabold tracking-tight text-[#1A0B0D]">
+                Equipos ({teams.length})
+              </h2>
+              {!teamsInFirestore && (
+                <p className="mt-0.5 text-xs text-[#2A1518]/65">
+                  Mostrando equipos iniciales. Al guardar el primer cambio o crear uno nuevo, la
+                  lista pasa a guardarse en Firebase.
+                </p>
+              )}
+            </div>
+
+            {!teamForm && (
+              <button
+                type="button"
+                disabled={!isAdmin}
+                onClick={startCreateTeam}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
-                Cargar partido
-              </Link>
+                Nuevo equipo
+              </button>
             )}
           </div>
-        ) : (
+
+          {/* Inline Create / Edit Team Form */}
+          {teamForm && (
+            <form
+              onSubmit={handleSaveTeam}
+              className="bp-panel overflow-hidden rounded-xl border-2 border-[#E11D2E]/40"
+            >
+              <div className="flex items-center justify-between border-b border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
+                  {teamForm.isNew ? 'Crear nuevo equipo' : `Editar equipo · ${teamForm.name}`}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setTeamForm(null)}
+                  className="rounded p-1 text-[#2A1518]/60 hover:bg-[#1A0B0D]/8 hover:text-[#1A0B0D] cursor-pointer"
+                  aria-label="Cancelar edición"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-3">
+                <div>
+                  <label htmlFor="team-name" className={LABEL_CLS}>
+                    Nombre del equipo *
+                  </label>
+                  <input
+                    id="team-name"
+                    type="text"
+                    required
+                    maxLength={80}
+                    value={teamForm.name}
+                    onChange={(e) => setTeamForm({ ...teamForm, name: e.target.value })}
+                    placeholder="Primera Damas Blanca"
+                    className={INPUT_CLS}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="team-short" className={LABEL_CLS}>
+                    Nombre corto
+                  </label>
+                  <input
+                    id="team-short"
+                    type="text"
+                    maxLength={40}
+                    value={teamForm.shortName}
+                    onChange={(e) => setTeamForm({ ...teamForm, shortName: e.target.value })}
+                    placeholder="1ª Damas Blanca"
+                    className={INPUT_CLS}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="team-code" className={LABEL_CLS}>
+                    Código *
+                  </label>
+                  <input
+                    id="team-code"
+                    type="text"
+                    required
+                    maxLength={16}
+                    value={teamForm.code}
+                    onChange={(e) =>
+                      setTeamForm({ ...teamForm, code: e.target.value.toUpperCase() })
+                    }
+                    placeholder="CAT-01"
+                    className={INPUT_MONO_CLS}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="team-branch" className={LABEL_CLS}>
+                    Rama *
+                  </label>
+                  <select
+                    id="team-branch"
+                    value={teamForm.branch}
+                    onChange={(e) =>
+                      setTeamForm({ ...teamForm, branch: e.target.value as TeamBranch })
+                    }
+                    className={INPUT_CLS}
+                  >
+                    {BRANCHES.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="team-division" className={LABEL_CLS}>
+                    División / Categoría
+                  </label>
+                  <input
+                    id="team-division"
+                    type="text"
+                    maxLength={100}
+                    value={teamForm.division}
+                    onChange={(e) => setTeamForm({ ...teamForm, division: e.target.value })}
+                    placeholder="Plantel Superior · Damas A"
+                    className={INPUT_CLS}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="team-tournament" className={LABEL_CLS}>
+                    Torneo por defecto
+                  </label>
+                  <input
+                    id="team-tournament"
+                    type="text"
+                    maxLength={120}
+                    value={teamForm.tournamentDefault}
+                    onChange={(e) =>
+                      setTeamForm({ ...teamForm, tournamentDefault: e.target.value })
+                    }
+                    placeholder="Torneo Oficial Damas A"
+                    className={INPUT_CLS}
+                  />
+                </div>
+
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label htmlFor="team-coach" className={LABEL_CLS}>
+                    Cuerpo técnico (opcional)
+                  </label>
+                  <input
+                    id="team-coach"
+                    type="text"
+                    maxLength={100}
+                    value={teamForm.coach}
+                    onChange={(e) => setTeamForm({ ...teamForm, coach: e.target.value })}
+                    placeholder="DT / PF / Ayudante"
+                    className={INPUT_CLS}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3 sm:px-5">
+                <span className="font-mono-tech text-[11px] text-[#2A1518]/55">
+                  ID:{' '}
+                  {teamForm.isNew
+                    ? teamForm.name.trim()
+                      ? slugifyTeamId(teamForm.name)
+                      : '(auto)'
+                    : teamForm.id}
+                </span>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTeamForm(null)}
+                    className="rounded-md border border-[#1A0B0D]/20 bg-white px-3.5 py-2 text-xs font-semibold text-[#1A0B0D] hover:bg-[#F4F6F8] cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingTeam}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-4 py-2 text-xs font-bold text-white hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
+                  >
+                    {savingTeam ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    Guardar equipo
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {/* Teams List */}
           <div className="space-y-2.5">
-            {filteredMatches.map((match) => {
-              const team = getTeamById(match.teamId);
-              const result = getMatchResult(match);
-              const videoBadge = getVideoBadge(match);
-              const isConfirmingDelete = confirmDeleteId === match.id;
-              const isBusy = busyId === match.id;
+            {teams.map((team, idx) => {
+              const linkedMatches = matchCountsByTeam.get(team.id) ?? 0;
+              const isConfirming = confirmDeleteTeamId === team.id;
+              const isBusy = busyTeamId === team.id;
 
               return (
                 <article
-                  key={match.id}
+                  key={team.id}
                   className="bp-panel rounded-xl p-4 transition-colors hover:border-[#1A0B0D]/30"
                 >
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                    {/* Info */}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2 font-mono-tech text-[11px]">
-                        <span className="rounded bg-[#1A0B0D] px-1.5 py-0.5 text-[10px] font-bold text-[#FF7A82]">
-                          {team?.shortName ?? match.teamId}
-                        </span>
-                        <span className="font-semibold text-[#1A0B0D]">
-                          {formatMatchDate(match.date)}
-                        </span>
-                        <span className="text-[#2A1518]/45">·</span>
-                        <span className="text-[#2A1518]/70">{match.tournament}</span>
-                        <span className="rounded border border-[#1A0B0D]/12 bg-[#F8FAFC] px-1.5 py-0.5 text-[#1A0B0D]">
-                          {match.round}
-                        </span>
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      {/* Order Controls */}
+                      <div className="flex shrink-0 flex-col gap-1">
+                        <button
+                          type="button"
+                          disabled={!isAdmin || idx === 0 || isBusy}
+                          onClick={() => handleMoveTeam(idx, -1)}
+                          title="Subir"
+                          className="rounded border border-[#1A0B0D]/15 bg-[#F8FAFC] p-1 text-[#1A0B0D] hover:border-[#1A0B0D] disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!isAdmin || idx === teams.length - 1 || isBusy}
+                          onClick={() => handleMoveTeam(idx, 1)}
+                          title="Bajar"
+                          className="rounded border border-[#1A0B0D]/15 bg-[#F8FAFC] p-1 text-[#1A0B0D] hover:border-[#1A0B0D] disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
                       </div>
 
-                      <div className="mt-2 flex flex-wrap items-center gap-2.5">
-                        <h3 className="text-base font-extrabold text-[#1A0B0D]">
-                          {APP_CONFIG.clubShort}{' '}
-                          <span className="mx-1 font-mono-tech">
-                            {match.score.cat} - {match.score.rival}
-                          </span>{' '}
-                          {match.opponent}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 font-mono-tech text-[11px]">
+                          <span className="rounded bg-[#1A0B0D] px-1.5 py-0.5 text-[10px] font-bold text-[#FF7A82]">
+                            {team.code}
+                          </span>
+                          <span className="rounded border border-[#1A0B0D]/12 bg-[#F8FAFC] px-1.5 py-0.5 text-[#1A0B0D]">
+                            {team.branch}
+                          </span>
+                          <span className="text-[#2A1518]/65">
+                            {linkedMatches}{' '}
+                            {linkedMatches === 1 ? 'partido' : 'partidos'}
+                          </span>
+                        </div>
+
+                        <h3 className="mt-1.5 text-base font-extrabold text-[#1A0B0D]">
+                          {team.name}
+                          {team.shortName && team.shortName !== team.name && (
+                            <span className="ml-2 text-xs font-medium text-[#2A1518]/55">
+                              ({team.shortName})
+                            </span>
+                          )}
                         </h3>
-                        <ResultBadge result={result} compact />
-                        <span
-                          className={`rounded border px-2 py-0.5 font-mono-tech text-[10px] font-semibold ${videoBadge.cls}`}
-                        >
-                          {videoBadge.label}
-                        </span>
-                        <span className="inline-flex items-center gap-1 rounded border border-[#1A0B0D]/12 bg-[#F8FAFC] px-2 py-0.5 font-mono-tech text-[10px] font-semibold text-[#1A0B0D]">
-                          <Clapperboard className="h-3 w-3 text-[#B91C1C]" />
-                          {match.clips.length} clips
-                        </span>
+                        <p className="mt-0.5 text-xs text-[#2A1518]/70">
+                          {team.division || 'Sin división'} · Torneo:{' '}
+                          <strong className="text-[#1A0B0D]">{team.tournamentDefault}</strong>
+                          {team.coach ? ` · ${team.coach}` : ''}
+                        </p>
                       </div>
                     </div>
 
                     {/* Row Actions */}
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <Link
-                        to={`/equipo/${match.teamId}/partido/${match.id}`}
+                        to={`/equipo/${team.id}`}
                         className="inline-flex items-center gap-1 rounded-md border border-[#1A0B0D]/18 bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-semibold text-[#1A0B0D] hover:border-[#1A0B0D]"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         Ver
                       </Link>
-                      <Link
-                        to={`/admin/editar/${match.id}`}
-                        className={`inline-flex items-center gap-1 rounded-md bg-[#1A0B0D] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#3A1519] ${
-                          !isAdmin ? 'pointer-events-none opacity-50' : ''
-                        }`}
-                      >
-                        <Pencil className="h-3.5 w-3.5 text-[#FF7A82]" />
-                        Editar
-                      </Link>
                       <button
                         type="button"
                         disabled={!isAdmin || isBusy}
-                        onClick={() => handleDuplicate(match.id)}
-                        title="Duplicar partido"
-                        className="inline-flex items-center gap-1 rounded-md border border-[#1A0B0D]/18 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1A0B0D] hover:border-[#1A0B0D] disabled:opacity-50 cursor-pointer"
+                        onClick={() => startEditTeam(team, idx)}
+                        className="inline-flex items-center gap-1 rounded-md bg-[#1A0B0D] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#3A1519] disabled:opacity-50 cursor-pointer"
                       >
-                        {isBusy ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        <span className="hidden sm:inline">Duplicar</span>
+                        <Pencil className="h-3.5 w-3.5 text-[#FF7A82]" />
+                        Editar
                       </button>
 
-                      {isConfirmingDelete ? (
-                        <div className="inline-flex items-center gap-1 rounded-md border border-[#EF4444]/40 bg-[#EF4444]/10 px-2 py-1">
+                      {isConfirming ? (
+                        <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-[#EF4444]/40 bg-[#EF4444]/10 px-2 py-1">
+                          {linkedMatches > 0 && (
+                            <span className="text-[10px] font-semibold text-[#B91C1C]">
+                              Tiene {linkedMatches} partidos (conservan sus datos)
+                            </span>
+                          )}
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => handleDelete(match.id)}
+                            onClick={() => handleDeleteTeam(team)}
                             className="inline-flex items-center gap-1 rounded bg-[#EF4444] px-2 py-0.5 text-[11px] font-bold text-white disabled:opacity-60 cursor-pointer"
                           >
                             {isBusy && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -562,7 +1164,7 @@ export function AdminPage() {
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => setConfirmDeleteId(null)}
+                            onClick={() => setConfirmDeleteTeamId(null)}
                             className="rounded border border-[#1A0B0D]/15 bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1A0B0D] cursor-pointer"
                           >
                             Cancelar
@@ -572,8 +1174,8 @@ export function AdminPage() {
                         <button
                           type="button"
                           disabled={!isAdmin || isBusy}
-                          onClick={() => setConfirmDeleteId(match.id)}
-                          title="Eliminar partido"
+                          onClick={() => setConfirmDeleteTeamId(team.id)}
+                          title="Eliminar equipo"
                           className="inline-flex items-center gap-1 rounded-md border border-[#EF4444]/35 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#EF4444]/10 disabled:opacity-50 cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -586,8 +1188,8 @@ export function AdminPage() {
               );
             })}
           </div>
-        )}
-      </section>
+        </section>
+      )}
     </main>
   );
 }

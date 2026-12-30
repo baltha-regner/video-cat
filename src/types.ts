@@ -1,10 +1,4 @@
-export type TeamId =
-  | 'primera-damas-blanca'
-  | 'primera-damas-roja'
-  | 'primera-caballeros'
-  | 'sub-16'
-  | 'sub-14'
-  | 'sub-12';
+export type TeamId = string;
 
 export type MatchResult = 'win' | 'draw' | 'loss';
 
@@ -124,9 +118,10 @@ export interface TeamConfig {
   name: string;
   shortName: string;
   division: string;
-  branch: 'Damas' | 'Caballeros' | 'Formativas';
+  branch: 'Damas' | 'Caballeros' | 'Formativas' | 'Mixto';
   coach?: string;
   tournamentDefault: string;
+  order?: number;
 }
 
 export interface AppConfig {
@@ -136,7 +131,6 @@ export interface AppConfig {
   clubShort: string;
   department: string;
   season: string;
-  cortestatsIntegrationLabel: string;
   contactNote: string;
   teams: TeamConfig[];
 }

@@ -21,7 +21,7 @@ function Footer() {
           {APP_CONFIG.clubName} · {APP_CONFIG.department}
         </p>
         <p className="font-mono-tech text-[11px]">
-          {APP_CONFIG.cortestatsIntegrationLabel} · {APP_CONFIG.season}
+          {APP_CONFIG.season} · Hockey sobre Césped
         </p>
       </div>
     </footer>

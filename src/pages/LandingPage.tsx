@@ -16,10 +16,10 @@ import { ResultBadge } from '../components/ResultBadge';
 import { computeTeamKPIs, formatMatchDate, getMatchResult } from '../utils/stats';
 
 export function LandingPage() {
-  const { matches, getTeamMatches, analystMode, openImportModal } = useMatches();
+  const { matches, teams, getTeamMatches, analystMode, openImportModal } = useMatches();
 
   const totalClips = matches.reduce((sum, m) => sum + m.clips.length, 0);
-  const activeTeamsCount = APP_CONFIG.teams.filter(
+  const activeTeamsCount = teams.filter(
     (team) => getTeamMatches(team.id).length > 0
   ).length;
 
@@ -51,9 +51,6 @@ export function LandingPage() {
             <span className="rounded border border-[#1A0B0D]/15 bg-[#F8FAFC] px-2.5 py-0.5 font-mono-tech text-[11px] font-medium text-[#2A1518]/75">
               {APP_CONFIG.department}
             </span>
-            <span className="rounded border border-[#1A0B0D]/15 bg-[#F8FAFC] px-2.5 py-0.5 font-mono-tech text-[11px] font-medium text-[#2A1518]/75">
-              {APP_CONFIG.cortestatsIntegrationLabel}
-            </span>
           </div>
 
           <div className="mt-4 max-w-2xl">
@@ -66,7 +63,7 @@ export function LandingPage() {
             <p className="mt-2.5 text-sm leading-relaxed text-[#2A1518]/75 sm:text-base">
               Portal centralizado de videoanálisis y base de datos estadística para entrenadores y
               planteles. Elegí tu categoría para consultar acumulados de temporada, estadísticas
-              CorteStats y recortes de partido.
+              clave y recortes de partido.
             </p>
           </div>
 
@@ -98,7 +95,7 @@ export function LandingPage() {
               <p className="mt-1 font-mono-tech text-xl font-bold text-[#1A0B0D] sm:text-2xl">
                 {activeTeamsCount}
                 <span className="text-sm font-medium text-[#2A1518]/45">
-                  /{APP_CONFIG.teams.length}
+                  /{teams.length}
                 </span>
               </p>
             </div>
@@ -127,20 +124,27 @@ export function LandingPage() {
                 <LayoutList className="h-3.5 w-3.5" />
                 Gestionar partidos
               </Link>
+              <Link
+                to="/admin?tab=equipos"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D] bg-white px-3 py-2 text-xs font-semibold text-[#1A0B0D] transition-colors hover:bg-[#F4F6F8]"
+              >
+                <Layers className="h-3.5 w-3.5 text-[#B91C1C]" />
+                Gestionar equipos
+              </Link>
               <button
                 type="button"
                 onClick={() => openImportModal()}
                 className="inline-flex items-center gap-1.5 rounded-md border border-[#B91C1C] bg-[#1A0B0D] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3A1519] cursor-pointer"
               >
                 <Upload className="h-3.5 w-3.5 text-[#FF7A82]" />
-                Importar partido CorteStats (JSON)
+                Importar partido (JSON)
               </button>
             </div>
           )}
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {APP_CONFIG.teams.map((team) => {
+          {teams.map((team) => {
             const teamMatches = getTeamMatches(team.id);
             const kpis = computeTeamKPIs(teamMatches);
             const lastMatch = teamMatches[0];

@@ -10,8 +10,8 @@ rules_version = '2';
 // Write access: Authenticated admins listed in /admins/{request.auth.uid} only
 // Fields:
 //   - id: string (required, immutable, must equal matchId, 1..120 chars)
-//   - teamId: string (required, enum: 'primera-damas-blanca' | 'primera-damas-roja' |
-//             'primera-caballeros' | 'sub-16' | 'sub-14' | 'sub-12')
+//   - teamId: string (required, slug 2..64 chars matching ^[a-z0-9][a-z0-9-]*[a-z0-9]$;
+//             supports default teams and admin-created custom teams in /teams/{teamId})
 //   - date: string (required, ISO YYYY-MM-DD format, 10 chars; format-only check)
 //   - tournament: string (required, 1..120 chars)
 //   - round: string (required, 1..120 chars)
@@ -44,6 +44,21 @@ rules_version = '2';
 //   - analyst: string (optional, 0..120 chars)
 //   - cortestatsVersion: string (optional, 0..20 chars)
 //   NOTE: Runtime-only field `source` ('bundled' | 'local') is intentionally disallowed.
+//
+// Collection: /teams/{teamId}
+// Document ID: teamId (must equal data.id; slug 2..64 chars matching ^[a-z0-9][a-z0-9-]*[a-z0-9]$)
+// Read access: Public portal for coaches and players (allow read: if true)
+// Write access: Authenticated admins listed in /admins/{request.auth.uid} only
+// Fields:
+//   - id: string (required, immutable, must equal teamId, slug 2..64 chars)
+//   - code: string (required, 1..16 chars)
+//   - name: string (required, 1..80 chars)
+//   - shortName: string (required, 1..40 chars)
+//   - division: string (required, 0..100 chars)
+//   - branch: string (required, enum: 'Damas' | 'Caballeros' | 'Formativas' | 'Mixto')
+//   - tournamentDefault: string (required, 0..120 chars)
+//   - coach: string (optional, 0..100 chars)
+//   - order: int (optional, 0..999)
 //
 // Collection: /admins/{uid}
 // Document ID: Firebase Auth UID
@@ -140,14 +155,45 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidTeamId(teamId) {
-      return teamId in [
-        'primera-damas-blanca',
-        'primera-damas-roja',
-        'primera-caballeros',
-        'sub-16',
-        'sub-14',
-        'sub-12'
-      ];
+      return isValidString(teamId, 2, 64) &&
+             teamId.matches('^[a-z0-9][a-z0-9-]*[a-z0-9]$');
+    }
+
+    function isValidBranch(branch) {
+      return branch in ['Damas', 'Caballeros', 'Formativas', 'Mixto'];
+    }
+
+    function isValidTeam(data, teamId) {
+      return hasRequiredFields(data, [
+               'id',
+               'code',
+               'name',
+               'shortName',
+               'division',
+               'branch',
+               'tournamentDefault'
+             ]) &&
+             hasOnlyAllowedFields(data, [
+               'id',
+               'code',
+               'name',
+               'shortName',
+               'division',
+               'branch',
+               'tournamentDefault',
+               'coach',
+               'order'
+             ]) &&
+             data.id == teamId &&
+             isValidTeamId(data.id) &&
+             isValidString(data.code, 1, 16) &&
+             isValidString(data.name, 1, 80) &&
+             isValidString(data.shortName, 1, 40) &&
+             isValidString(data.division, 0, 100) &&
+             isValidBranch(data.branch) &&
+             isValidString(data.tournamentDefault, 0, 120) &&
+             isValidOptionalString(data, 'coach', 0, 100) &&
+             (!('order' in data) || isIntInRange(data.order, 0, 999));
     }
 
     function isValidVenueType(venueType) {
@@ -306,6 +352,17 @@ service cloud.firestore {
                        isValidMatch(request.resource.data, matchId);
       allow update: if isAdmin() &&
                        isValidMatch(request.resource.data, matchId) &&
+                       areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdmin();
+    }
+
+    // Public team catalog for coaches and players; writes restricted to admins
+    match /teams/{teamId} {
+      allow read: if true;
+      allow create: if isAdmin() &&
+                       isValidTeam(request.resource.data, teamId);
+      allow update: if isAdmin() &&
+                       isValidTeam(request.resource.data, teamId) &&
                        areImmutableFieldsUnchanged(['id']);
       allow delete: if isAdmin();
     }

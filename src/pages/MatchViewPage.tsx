@@ -13,7 +13,7 @@ import {
   Play,
   AlertTriangle,
 } from 'lucide-react';
-import { APP_CONFIG, getTeamById } from '../config';
+import { APP_CONFIG } from '../config';
 import { useMatches } from '../context/MatchContext';
 import { MatchStatsPanel } from '../components/MatchStatsPanel';
 import { ResultBadge } from '../components/ResultBadge';
@@ -58,7 +58,7 @@ const NOTE_STYLES: Record<
 
 export function MatchViewPage() {
   const { teamId, matchId } = useParams<{ teamId: string; matchId: string }>();
-  const { getMatchById, analystMode } = useMatches();
+  const { getMatchById, getTeamById, analystMode } = useMatches();
   const team = getTeamById(teamId);
   const match = matchId ? getMatchById(matchId) : undefined;
 
