@@ -129,13 +129,6 @@ export interface TeamConfig {
   tournamentDefault: string;
 }
 
-export interface GitHubPublishConfig {
-  owner: string;
-  repo: string;
-  branch: string;
-  filePath: string;
-}
-
 export interface AppConfig {
   appName: string;
   appShort: string;
@@ -145,7 +138,6 @@ export interface AppConfig {
   season: string;
   cortestatsIntegrationLabel: string;
   contactNote: string;
-  github: GitHubPublishConfig;
   teams: TeamConfig[];
 }
 

@@ -4,12 +4,13 @@ import {
   CheckCircle2,
   Download,
   FileJson,
+  Loader2,
   Sparkles,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { APP_CONFIG } from '../config';
+import { useAuth } from '../context/AuthContext';
 import { useMatches } from '../context/MatchContext';
 import type { TeamId } from '../types';
 import { createCorteStatsTemplate, parseCorteStatsJson } from '../utils/cortestats';
@@ -20,15 +21,15 @@ export function ImportModal() {
     importDefaultTeamId,
     closeImportModal,
     importMatches,
-    localMatchCount,
-    clearLocalMatches,
     exportAllMatchesJson,
   } = useMatches();
+  const { isAdmin } = useAuth();
 
   const [selectedTeamId, setSelectedTeamId] = useState<TeamId>(
     importDefaultTeamId ?? 'primera-damas-blanca'
   );
   const [jsonInput, setJsonInput] = useState('');
+  const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -43,6 +44,7 @@ export function ImportModal() {
     if (!importModalOpen) {
       setError(null);
       setSuccessMsg(null);
+      setImporting(false);
     }
   }, [importModalOpen]);
 
@@ -65,9 +67,17 @@ export function ImportModal() {
     reader.readAsText(file);
   };
 
-  const handleImport = () => {
+  const handleImport = async () => {
     setError(null);
     setSuccessMsg(null);
+
+    if (!isAdmin) {
+      setError(
+        'Tu cuenta todavía no tiene permisos de administrador en Firestore (falta el documento admins/{UID}).'
+      );
+      return;
+    }
+
     if (!jsonInput.trim()) {
       setError('Pegá un JSON exportado desde CorteStats o cargá un archivo .json.');
       return;
@@ -79,13 +89,24 @@ export function ImportModal() {
       return;
     }
 
-    const count = importMatches(result.matches);
-    setSuccessMsg(
-      count === 1
-        ? `Se importó 1 partido (${result.matches[0].opponent}) en el almacenamiento local.`
-        : `Se importaron ${count} partidos en el almacenamiento local.`
-    );
-    setJsonInput('');
+    setImporting(true);
+    try {
+      const count = await importMatches(result.matches);
+      setSuccessMsg(
+        count === 1
+          ? `Se importó 1 partido (${result.matches[0].opponent}) directamente en Firebase.`
+          : `Se importaron ${count} partidos directamente en Firebase.`
+      );
+      setJsonInput('');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? `No se pudo guardar en Firebase: ${err.message}`
+          : 'No se pudo guardar en Firebase.'
+      );
+    } finally {
+      setImporting(false);
+    }
   };
 
   const handleDownloadTemplate = () => {
@@ -132,8 +153,7 @@ export function ImportModal() {
                 Importar partido CorteStats (JSON)
               </h2>
               <p className="text-xs text-[#2A1518]/65">
-                Modo Analista local · Los partidos se guardan en este navegador y luego podés
-                exportar <code className="font-mono-tech font-semibold">matches.json</code>.
+                Los partidos importados se guardan directamente en Firebase en tiempo real.
               </p>
             </div>
           </div>
@@ -244,34 +264,17 @@ export function ImportModal() {
             </div>
           )}
 
-          {/* Local storage status bar */}
-          {localMatchCount > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#1A0B0D]/12 bg-[#F8FAFC] px-3 py-2.5 text-xs">
-              <span className="text-[#2A1518]/80">
-                Hay{' '}
-                <strong className="font-mono-tech text-[#1A0B0D]">{localMatchCount}</strong>{' '}
-                {localMatchCount === 1 ? 'partido importado' : 'partidos importados'} localmente.
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={exportAllMatchesJson}
-                  className="inline-flex items-center gap-1 font-semibold text-[#B91C1C] hover:underline cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Exportar matches.json
-                </button>
-                <button
-                  type="button"
-                  onClick={clearLocalMatches}
-                  className="inline-flex items-center gap-1 font-semibold text-[#B91C1C] hover:underline cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Limpiar locales
-                </button>
-              </div>
-            </div>
-          )}
+          <div className="flex items-center justify-between gap-2 rounded-md border border-[#1A0B0D]/12 bg-[#F8FAFC] px-3 py-2.5 text-xs">
+            <span className="text-[#2A1518]/75">Respaldo manual en archivo JSON:</span>
+            <button
+              type="button"
+              onClick={exportAllMatchesJson}
+              className="inline-flex items-center gap-1 font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Exportar matches.json
+            </button>
+          </div>
         </div>
 
         {/* Footer */}
@@ -286,10 +289,15 @@ export function ImportModal() {
           <button
             type="button"
             onClick={handleImport}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#1A0B0D] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3A1519] cursor-pointer"
+            disabled={importing || !isAdmin}
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#1A0B0D] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3A1519] disabled:opacity-50 cursor-pointer"
           >
-            <Upload className="h-3.5 w-3.5 text-[#FF7A82]" />
-            Importar a Video CAT
+            {importing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF7A82]" />
+            ) : (
+              <Upload className="h-3.5 w-3.5 text-[#FF7A82]" />
+            )}
+            Importar a Firebase
           </button>
         </div>
       </div>

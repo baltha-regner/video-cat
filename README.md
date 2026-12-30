@@ -33,19 +33,22 @@ npm run build
 - **GitHub Pages:** https://baltha-regner.github.io/video-cat/
 - **Repositorio:** https://github.com/baltha-regner/video-cat
 
-## Cómo cargar y editar partidos (sin código)
+## Backend en tiempo real (Firebase Firestore + Auth)
 
-1. **Panel de Gestión (`/admin`) y publicación en 1 clic:**
-   - Activá **Modo Analista** en la barra superior (o entrá directo a `https://baltha-regner.github.io/video-cat/admin`).
-   - Desde ahí podés **crear**, **editar**, **duplicar** o **eliminar** partidos, cuartos, estadísticas CorteStats, links de YouTube/Drive, clips con timestamps y notas del analista usando formularios visuales.
-   - Para que los cambios se publiquen automáticamente para todos los entrenadores y jugadores:
-     1. En GitHub, creá un **Fine-grained personal access token** (`Settings → Developer settings → Personal access tokens → Fine-grained tokens`).
-     2. Elegí **Only select repositories** → `video-cat`.
-     3. En **Repository permissions**, poné **Contents → Read and write**.
-     4. Pegalo en **Configuración de publicación (GitHub Token)** dentro de `/admin` y tocá **Guardar y probar**. (Se guarda únicamente en tu navegador.)
-     5. Tocá **Publicar cambios en la web**: actualiza `src/data/matches.json` en GitHub y **GitHub Actions** redespliega el sitio automáticamente en ~30 segundos.
-2. **Importar JSON de CorteStats:** En `/admin` o en la barra superior de Modo Analista, usá **Importar JSON** para cargar un export de CorteStats como borrador y luego publicalo con 1 clic (o descargá `matches.json` con **Exportar**).
-3. **Directo en código (opcional):** También podés editar `src/data/matches.json` y reemplazar las URLs placeholder (`REEMPLAZAR_VIDEO_...`, `REEMPLAZAR_PLAYLIST_...`, `REEMPLAZAR_CARPETA_DRIVE_...`).
+Video CAT guarda y sincroniza los partidos en tiempo real usando **Cloud Firestore** y protege el **Modo Analista (`/admin`)** con **Firebase Authentication (Email/Password)** y reglas estrictas en `firestore.rules`.
+
+### Configuración inicial de Firebase
+
+1. Creá un proyecto en [Firebase Console](https://console.firebase.google.com/).
+2. **Cloud Firestore:** creá la base de datos y desplegá las reglas de `firestore.rules` (lectura pública para entrenadores/jugadores; escritura únicamente para UIDs presentes en la colección `admins`).
+3. **Authentication:** activá **Sign-in method → Email/Password** y creá tu usuario de analista manualmente (no hay registro público en la app).
+4. **Autorizar analista:** en Firestore Database, creá una colección llamada `admins` y agregá un documento cuyo **Document ID sea tu UID de Authentication** (puede tener un campo `role: "admin"` o estar vacío).
+5. **Variables de entorno:**
+   - Local: copiá `.env.example` a `.env.local` y completá los 6 valores `VITE_FIREBASE_*` de tu app web de Firebase.
+   - GitHub Pages: cargá esos mismos 6 valores en `Settings → Secrets and variables → Actions → Variables` (el workflow `.github/workflows/deploy-pages.yml` los inyecta en el build).
+6. **Primeros partidos:** iniciá sesión en `/login`, entrá a `/admin` y tocá **Cargar los 4 partidos de ejemplo** (o **+ Nuevo partido** / **Importar JSON** de CorteStats).
+
+> Si las variables `VITE_FIREBASE_*` todavía no están definidas, el sitio público funciona en modo demo leyendo `src/data/matches.json` sin romperse.
 
 ## Subir a GitHub
 

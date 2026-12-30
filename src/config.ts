@@ -9,12 +9,6 @@ export const APP_CONFIG: AppConfig = {
   season: 'Temporada 2026',
   cortestatsIntegrationLabel: 'Formato CorteStats v2',
   contactNote: 'Base de datos táctica y biblioteca de video — Hockey sobre Césped',
-  github: {
-    owner: 'baltha-regner',
-    repo: 'video-cat',
-    branch: 'main',
-    filePath: 'src/data/matches.json',
-  },
   teams: [
     {
       id: 'primera-damas-blanca',

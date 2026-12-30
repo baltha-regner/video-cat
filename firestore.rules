@@ -1,0 +1,324 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Video CAT (Field Hockey Video Analysis)
+// ===============================================================
+//
+// Collection: /matches/{matchId}
+// Document ID: matchId (must equal data.id; non-empty string, <= 120 chars)
+// Read access: Public portal for coaches and players (allow read: if true)
+// Write access: Authenticated admins listed in /admins/{request.auth.uid} only
+// Fields:
+//   - id: string (required, immutable, must equal matchId, 1..120 chars)
+//   - teamId: string (required, enum: 'primera-damas-blanca' | 'primera-damas-roja' |
+//             'primera-caballeros' | 'sub-16' | 'sub-14' | 'sub-12')
+//   - date: string (required, ISO YYYY-MM-DD format, 10 chars; format-only check)
+//   - tournament: string (required, 1..120 chars)
+//   - round: string (required, 1..120 chars)
+//   - opponent: string (required, 1..120 chars)
+//   - opponentShort: string (optional, 0..12 chars)
+//   - venueType: string (required, enum: 'Local' | 'Visitante' | 'Neutral')
+//   - venue: string (optional, 0..120 chars)
+//   - score: map (required, only keys: cat, rival; both ints 0..99)
+//   - quarters: list (required, max 6 items; each item map with only keys:
+//               quarter enum ['Q1','Q2','Q3','Q4','SO'], cat int 0..99, rival int 0..99)
+//   - stats: map (required, only keys: cat, rival; each a TeamMatchStats map)
+//       - circleEntries: int (required, 0..300)
+//       - shotsOnGoal: int (required, 0..200)
+//       - penaltyCorners: map (required, only keys: converted, total; ints 0..99,
+//                         converted <= total)
+//       - possessionPct: number (optional, 0..100)
+//       - recoveries: int (optional, 0..500)
+//       - cards: map (optional, only keys: green, yellow, red; ints 0..20)
+//   - video: map (required, only optional keys: youtubeUrl, youtubePlaylistUrl,
+//            driveFolderUrl, label)
+//       - youtubeUrl: string (optional, '' or http(s):// URL <= 500 or bare ID)
+//       - youtubePlaylistUrl: string (optional, '' or http(s):// URL <= 500 or bare ID)
+//       - driveFolderUrl: string (optional, '' or http(s):// URL <= 500)
+//       - label: string (optional, 0..160 chars)
+//   - clips: list (required, max 200 items)
+//       Note: Firestore Rules CEL does not support loops, so per-element schema
+//       validation of clips (up to 200 items) must also be enforced by the client/backend.
+//   - analystNotes: list (required, max 30 items)
+//       Note: Same CEL loop limitation applies to analystNotes elements.
+//   - analyst: string (optional, 0..120 chars)
+//   - cortestatsVersion: string (optional, 0..20 chars)
+//   NOTE: Runtime-only field `source` ('bundled' | 'local') is intentionally disallowed.
+//
+// Collection: /admins/{uid}
+// Document ID: Firebase Auth UID
+// Access: Users may `get` only their own doc to check admin status.
+//         `list` and all writes are denied; managed strictly via Firebase Console / Admin SDK.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Auth & RBAC Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the target path UID
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated user is a provisioned admin
+    function isAdmin() {
+      return isAuthenticated() &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // ===============================================================
+    // Generic Validation Helper Functions
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isIntInRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    // Allow empty string or http(s):// URL capped at maxLen (blocks javascript:/data: URIs)
+    function isValidOptionalUrl(data, field, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() <= maxLen &&
+              (data[field] == '' ||
+               data[field].matches('^https://.*') ||
+               data[field].matches('^http://.*')));
+    }
+
+    // Matches src/utils/video.ts: allow '', http(s):// URL, or bare YouTube video/playlist ID
+    function isValidOptionalYouTubeRef(data, field, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() <= maxLen &&
+              (data[field] == '' ||
+               data[field].matches('^https://.*') ||
+               data[field].matches('^http://.*') ||
+               data[field].matches('^[a-zA-Z0-9_-]{6,80}$')));
+    }
+
+    // Validates ISO YYYY-MM-DD format ONLY (not calendar rules such as Feb 31)
+    function isValidIsoDate(dateStr) {
+      return dateStr is string &&
+             dateStr.size() == 10 &&
+             dateStr.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Domain Validators (Matches src/types.ts)
+    // ===============================================================
+
+    function isValidTeamId(teamId) {
+      return teamId in [
+        'primera-damas-blanca',
+        'primera-damas-roja',
+        'primera-caballeros',
+        'sub-16',
+        'sub-14',
+        'sub-12'
+      ];
+    }
+
+    function isValidVenueType(venueType) {
+      return venueType in ['Local', 'Visitante', 'Neutral'];
+    }
+
+    function isValidScore(score) {
+      return score is map &&
+             hasRequiredFields(score, ['cat', 'rival']) &&
+             hasOnlyAllowedFields(score, ['cat', 'rival']) &&
+             isIntInRange(score.cat, 0, 99) &&
+             isIntInRange(score.rival, 0, 99);
+    }
+
+    function isValidQuarter(q) {
+      return q is map &&
+             hasRequiredFields(q, ['quarter', 'cat', 'rival']) &&
+             hasOnlyAllowedFields(q, ['quarter', 'cat', 'rival']) &&
+             q.quarter in ['Q1', 'Q2', 'Q3', 'Q4', 'SO'] &&
+             isIntInRange(q.cat, 0, 99) &&
+             isIntInRange(q.rival, 0, 99);
+    }
+
+    function isValidQuartersList(quarters) {
+      return isValidList(quarters, 6) &&
+             (quarters.size() < 1 || isValidQuarter(quarters[0])) &&
+             (quarters.size() < 2 || isValidQuarter(quarters[1])) &&
+             (quarters.size() < 3 || isValidQuarter(quarters[2])) &&
+             (quarters.size() < 4 || isValidQuarter(quarters[3])) &&
+             (quarters.size() < 5 || isValidQuarter(quarters[4])) &&
+             (quarters.size() < 6 || isValidQuarter(quarters[5]));
+    }
+
+    function isValidPenaltyCorners(pc) {
+      return pc is map &&
+             hasRequiredFields(pc, ['converted', 'total']) &&
+             hasOnlyAllowedFields(pc, ['converted', 'total']) &&
+             isIntInRange(pc.converted, 0, 99) &&
+             isIntInRange(pc.total, 0, 99) &&
+             pc.converted <= pc.total;
+    }
+
+    function isValidCards(cards) {
+      return cards is map &&
+             hasRequiredFields(cards, ['green', 'yellow', 'red']) &&
+             hasOnlyAllowedFields(cards, ['green', 'yellow', 'red']) &&
+             isIntInRange(cards.green, 0, 20) &&
+             isIntInRange(cards.yellow, 0, 20) &&
+             isIntInRange(cards.red, 0, 20);
+    }
+
+    function isValidTeamMatchStats(s) {
+      return s is map &&
+             hasRequiredFields(s, ['circleEntries', 'shotsOnGoal', 'penaltyCorners']) &&
+             hasOnlyAllowedFields(s, [
+               'circleEntries',
+               'shotsOnGoal',
+               'penaltyCorners',
+               'possessionPct',
+               'recoveries',
+               'cards'
+             ]) &&
+             isIntInRange(s.circleEntries, 0, 300) &&
+             isIntInRange(s.shotsOnGoal, 0, 200) &&
+             isValidPenaltyCorners(s.penaltyCorners) &&
+             (!('possessionPct' in s) || (s.possessionPct is number && s.possessionPct >= 0 && s.possessionPct <= 100)) &&
+             (!('recoveries' in s) || isIntInRange(s.recoveries, 0, 500)) &&
+             (!('cards' in s) || isValidCards(s.cards));
+    }
+
+    function isValidStats(stats) {
+      return stats is map &&
+             hasRequiredFields(stats, ['cat', 'rival']) &&
+             hasOnlyAllowedFields(stats, ['cat', 'rival']) &&
+             isValidTeamMatchStats(stats.cat) &&
+             isValidTeamMatchStats(stats.rival);
+    }
+
+    function isValidVideo(video) {
+      return video is map &&
+             hasOnlyAllowedFields(video, [
+               'youtubeUrl',
+               'youtubePlaylistUrl',
+               'driveFolderUrl',
+               'label'
+             ]) &&
+             isValidOptionalYouTubeRef(video, 'youtubeUrl', 500) &&
+             isValidOptionalYouTubeRef(video, 'youtubePlaylistUrl', 500) &&
+             isValidOptionalUrl(video, 'driveFolderUrl', 500) &&
+             isValidOptionalString(video, 'label', 0, 160);
+    }
+
+    function isValidMatch(data, matchId) {
+      return hasRequiredFields(data, [
+               'id',
+               'teamId',
+               'date',
+               'tournament',
+               'round',
+               'opponent',
+               'venueType',
+               'score',
+               'quarters',
+               'stats',
+               'video',
+               'clips',
+               'analystNotes'
+             ]) &&
+             hasOnlyAllowedFields(data, [
+               'id',
+               'teamId',
+               'date',
+               'tournament',
+               'round',
+               'opponent',
+               'venueType',
+               'score',
+               'quarters',
+               'stats',
+               'video',
+               'clips',
+               'analystNotes',
+               'opponentShort',
+               'venue',
+               'analyst',
+               'cortestatsVersion'
+             ]) &&
+             isValidString(data.id, 1, 120) &&
+             data.id == matchId &&
+             isValidTeamId(data.teamId) &&
+             isValidIsoDate(data.date) &&
+             isValidString(data.tournament, 1, 120) &&
+             isValidString(data.round, 1, 120) &&
+             isValidString(data.opponent, 1, 120) &&
+             isValidOptionalString(data, 'opponentShort', 0, 12) &&
+             isValidVenueType(data.venueType) &&
+             isValidOptionalString(data, 'venue', 0, 120) &&
+             isValidOptionalString(data, 'analyst', 0, 120) &&
+             isValidOptionalString(data, 'cortestatsVersion', 0, 20) &&
+             isValidScore(data.score) &&
+             isValidQuartersList(data.quarters) &&
+             isValidStats(data.stats) &&
+             isValidVideo(data.video) &&
+             isValidList(data.clips, 200) &&
+             isValidList(data.analystNotes, 30);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Public match catalog for coaches and players; writes restricted to admins
+    match /matches/{matchId} {
+      allow read: if true;
+      allow create: if isAdmin() &&
+                       isValidMatch(request.resource.data, matchId);
+      allow update: if isAdmin() &&
+                       isValidMatch(request.resource.data, matchId) &&
+                       areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdmin();
+    }
+
+    // Admin allowlist managed strictly via Firebase Console / Admin SDK
+    match /admins/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
+    // Default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

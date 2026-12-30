@@ -1,11 +1,14 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { APP_CONFIG } from './config';
+import { AuthProvider } from './context/AuthContext';
 import { MatchProvider } from './context/MatchContext';
 import { Header } from './components/Header';
 import { ImportModal } from './components/ImportModal';
+import { RequireAuth } from './components/RequireAuth';
 import { LandingPage } from './pages/LandingPage';
 import { TeamDashboardPage } from './pages/TeamDashboardPage';
 import { MatchViewPage } from './pages/MatchViewPage';
+import { LoginPage } from './pages/LoginPage';
 import { AdminPage } from './pages/AdminPage';
 import { MatchEditorPage } from './pages/MatchEditorPage';
 
@@ -28,25 +31,56 @@ function Footer() {
 export function App() {
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
-      <MatchProvider>
-        <div className="flex min-h-screen flex-col">
-          <Header />
-          <div className="flex-1">
-            <Routes>
-              <Route path="/" element={<LandingPage />} />
-              <Route path="/equipo/:teamId" element={<TeamDashboardPage />} />
-              <Route path="/equipo/:teamId/partido/:matchId" element={<MatchViewPage />} />
-              <Route path="/admin" element={<AdminPage />} />
-              <Route path="/admin/nuevo" element={<MatchEditorPage />} />
-              <Route path="/admin/nuevo/:teamId" element={<MatchEditorPage />} />
-              <Route path="/admin/editar/:matchId" element={<MatchEditorPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+      <AuthProvider>
+        <MatchProvider>
+          <div className="flex min-h-screen flex-col">
+            <Header />
+            <div className="flex-1">
+              <Routes>
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/equipo/:teamId" element={<TeamDashboardPage />} />
+                <Route path="/equipo/:teamId/partido/:matchId" element={<MatchViewPage />} />
+                <Route path="/login" element={<LoginPage />} />
+                <Route
+                  path="/admin"
+                  element={
+                    <RequireAuth>
+                      <AdminPage />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/admin/nuevo"
+                  element={
+                    <RequireAuth>
+                      <MatchEditorPage />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/admin/nuevo/:teamId"
+                  element={
+                    <RequireAuth>
+                      <MatchEditorPage />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/admin/editar/:matchId"
+                  element={
+                    <RequireAuth>
+                      <MatchEditorPage />
+                    </RequireAuth>
+                  }
+                />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </div>
+            <Footer />
+            <ImportModal />
           </div>
-          <Footer />
-          <ImportModal />
-        </div>
-      </MatchProvider>
+        </MatchProvider>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

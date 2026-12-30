@@ -15,12 +15,13 @@ import {
   Info,
   Loader2,
   Plus,
-  Rocket,
   Save,
+  ShieldAlert,
   Trash2,
   Video,
 } from 'lucide-react';
 import { APP_CONFIG, getTeamById } from '../config';
+import { useAuth } from '../context/AuthContext';
 import { useMatches } from '../context/MatchContext';
 import {
   CLIP_CATEGORIES,
@@ -32,11 +33,6 @@ import {
   type VenueType,
   type VideoClip,
 } from '../types';
-import {
-  getSavedGitHubToken,
-  publishMatchesToGitHub,
-  type PublishResult,
-} from '../utils/githubPublish';
 import { formatPercent } from '../utils/stats';
 import { formatSeconds, isPlaceholderUrl, parseYouTubeUrl } from '../utils/video';
 
@@ -123,7 +119,8 @@ export function MatchEditorPage() {
     teamId?: string;
     matchId?: string;
   }>();
-  const { matches, getMatchById, saveMatch, markPublished } = useMatches();
+  const { getMatchById, saveMatch } = useMatches();
+  const { isAdmin } = useAuth();
 
   const isEditing = Boolean(routeMatchId);
   const existingMatch = routeMatchId ? getMatchById(routeMatchId) : undefined;
@@ -154,10 +151,7 @@ export function MatchEditorPage() {
   });
 
   const [error, setError] = useState<string | null>(null);
-  const [savingPublish, setSavingPublish] = useState(false);
-  const [publishResult, setPublishResult] = useState<PublishResult | null>(null);
-
-  const hasToken = useMemo(() => Boolean(getSavedGitHubToken().trim()), []);
+  const [saving, setSaving] = useState(false);
 
   const hasSO = draft.quarters.some((q) => q.quarter === 'SO');
 
@@ -390,68 +384,41 @@ export function MatchEditorPage() {
       },
       clips: sanitizedClips,
       analystNotes: sanitizedNotes,
-      source: 'local',
     };
   };
 
-  const handleSaveDraft = () => {
-    const clean = buildSanitizedMatch();
-    if (!clean) return;
-    saveMatch(clean);
-    navigate('/admin', {
-      state: {
-        flash: isEditing
-          ? `Se guardaron los cambios de vs ${clean.opponent} en borrador.`
-          : `Se creó el partido vs ${clean.opponent} en borrador.`,
-      },
-    });
-  };
-
-  const handleSaveAndPublish = async () => {
-    const clean = buildSanitizedMatch();
-    if (!clean) return;
-    const token = getSavedGitHubToken();
-    if (!token) {
-      saveMatch(clean);
-      navigate('/admin', {
-        state: {
-          flash: 'Cambios guardados en borrador. Configurá el token de GitHub para publicar.',
-        },
-      });
+  const handleSave = async () => {
+    if (!isAdmin) {
+      setError(
+        'Tu cuenta todavía no tiene permisos de administrador en Firestore (falta el documento admins/{UID}).'
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
-    setSavingPublish(true);
-    setPublishResult(null);
+    const clean = buildSanitizedMatch();
+    if (!clean) return;
+
+    setSaving(true);
     setError(null);
-
     try {
-      const exists = matches.some((m) => m.id === clean.id);
-      const nextMatches = exists
-        ? matches.map((m) => (m.id === clean.id ? clean : m))
-        : [clean, ...matches];
-
-      saveMatch(clean);
-      const res = await publishMatchesToGitHub(
-        nextMatches,
-        token,
-        APP_CONFIG.github,
-        isEditing
-          ? `data: editar partido vs ${clean.opponent} (${clean.date})`
-          : `data: agregar partido vs ${clean.opponent} (${clean.date})`
-      );
-      markPublished(nextMatches);
-      setPublishResult(res);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      await saveMatch(clean);
+      navigate('/admin', {
+        state: {
+          flash: isEditing
+            ? `Partido vs ${clean.opponent} actualizado en Firebase en tiempo real.`
+            : `Partido vs ${clean.opponent} creado en Firebase en tiempo real.`,
+        },
+      });
     } catch (err) {
       setError(
         err instanceof Error
-          ? `El borrador se guardó localmente, pero falló la publicación: ${err.message}`
-          : 'El borrador se guardó localmente, pero falló la publicación en GitHub.'
+          ? `No se pudo guardar en Firebase: ${err.message}`
+          : 'No se pudo guardar el partido en Firebase.'
       );
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
-      setSavingPublish(false);
+      setSaving(false);
     }
   };
 
@@ -495,8 +462,8 @@ export function MatchEditorPage() {
                   : 'Cargar nuevo partido'}
             </h1>
             <p className="mt-1 text-xs text-[#2A1518]/65">
-              Completá los bloques que necesites. Podés guardar un borrador o publicar directo en
-              la web.
+              Completá los bloques que necesites. Al guardar, los cambios quedan disponibles al
+              instante en Firebase para todo el club.
             </p>
           </div>
 
@@ -531,49 +498,24 @@ export function MatchEditorPage() {
         </nav>
       </section>
 
-      {/* Error Banner */}
+      {/* Error & Permission Banners */}
+      {!isAdmin && (
+        <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-500/45 bg-amber-500/10 p-3.5 text-xs font-medium text-amber-950">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Tu cuenta no tiene permisos de administrador en Firestore todavía. Volvé al{' '}
+            <Link to="/admin" className="font-bold underline">
+              panel de gestión
+            </Link>{' '}
+            para ver tu UID y habilitar el guardado.
+          </span>
+        </div>
+      )}
+
       {error && (
         <div className="mt-4 flex items-start gap-2 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 p-3.5 text-xs font-medium text-[#B91C1C]">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
-        </div>
-      )}
-
-      {/* Published Success Banner */}
-      {publishResult && (
-        <div className="mt-4 rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/12 p-4 text-xs text-[#15803D]">
-          <div className="flex items-start gap-2">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>
-              <p className="font-bold">¡Partido guardado y publicado en GitHub!</p>
-              <p className="mt-0.5 text-[#15803D]/90">
-                La web pública se actualizará automáticamente en ~30 segundos.
-              </p>
-              <div className="mt-2 flex flex-wrap gap-3 font-semibold">
-                <a
-                  href={publishResult.commitUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 underline"
-                >
-                  Ver commit
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-                <a
-                  href={publishResult.actionsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 underline"
-                >
-                  Ver deploy en Actions
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-                <Link to="/admin" className="underline">
-                  Volver al panel
-                </Link>
-              </div>
-            </div>
-          </div>
         </div>
       )}
 
@@ -1575,30 +1517,17 @@ export function MatchEditorPage() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={handleSaveDraft}
-              disabled={savingPublish}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D] bg-white px-3.5 py-2 text-xs font-semibold text-[#1A0B0D] transition-colors hover:bg-[#F4F6F8] disabled:opacity-50 cursor-pointer"
+              onClick={handleSave}
+              disabled={saving || !isAdmin}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
             >
-              <Save className="h-3.5 w-3.5" />
-              Guardar borrador
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+              Guardar partido
             </button>
-
-            {hasToken && (
-              <button
-                type="button"
-                onClick={handleSaveAndPublish}
-                disabled={savingPublish}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
-              >
-                {savingPublish ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Rocket className="h-3.5 w-3.5" />
-                )}
-                <span className="hidden sm:inline">Guardar y publicar ahora</span>
-                <span className="sm:hidden">Publicar</span>
-              </button>
-            )}
           </div>
         </div>
       </div>
