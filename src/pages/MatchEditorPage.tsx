@@ -867,7 +867,7 @@ export function MatchEditorPage() {
             ['#sec-stats', '2. Marcador y Stats'],
             ['#sec-video', '3. Video'],
             ['#sec-clips', `4. Clips (${draft.clips.length})`],
-            ['#sec-notas', `5. Notas (${draft.analystNotes.length})`],
+            ['#sec-notas', `5. Conclusiones (${draft.analystNotes.length})`],
             ['#sec-heatmap', draft.heatmap ? '6. Mapa de Calor ✓' : '6. Mapa de Calor'],
           ].map(([href, label]) => (
             <a
@@ -2219,7 +2219,7 @@ export function MatchEditorPage() {
                 <FileText className="h-3.5 w-3.5" />
               </span>
               <h2 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
-                5. Notas del Analista ({draft.analystNotes.length})
+                5. Conclusiones fijadas del Entrenador ({draft.analystNotes.length})
               </h2>
             </div>
 
@@ -2236,8 +2236,9 @@ export function MatchEditorPage() {
           <div className="space-y-3 p-4 sm:p-5">
             {draft.analystNotes.length === 0 ? (
               <div className="rounded-lg border border-dashed border-[#1A0B0D]/20 bg-[#F8FAFC] p-6 text-center text-xs text-[#2A1518]/60">
-                Sin conclusiones todavía. Hacé clic en <strong>+ Agregar conclusión</strong> para
-                dejar 2–3 puntos clave para el cuerpo técnico.
+                Sin conclusiones fijadas todavía. Hacé clic en <strong>+ Agregar conclusión</strong>{' '}
+                para destacar puntos clave. Los entrenadores y jugadores también pueden comentar en
+                vivo en el partido o en cada clip desde la vista pública.
               </div>
             ) : (
               draft.analystNotes.map((note, idx) => {

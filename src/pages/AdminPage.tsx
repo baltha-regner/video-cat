@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -13,6 +13,7 @@ import {
   Database,
   Download,
   Eye,
+  KeyRound,
   Layers,
   LayoutList,
   Loader2,
@@ -27,6 +28,8 @@ import {
   Star,
   Trash2,
   Upload,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { APP_CONFIG } from '../config';
@@ -36,11 +39,24 @@ import { ResultBadge } from '../components/ResultBadge';
 import { firebaseProjectId } from '../lib/firebase';
 import { isValidSeasonYear, sortSeasonsDesc } from '../services/settingsService';
 import { slugifyTeamId } from '../services/teamsService';
-import type { Match, SeasonFilter, TeamConfig, TeamId } from '../types';
+import {
+  adminCreateUserAccount,
+  adminUpdateUserProfile,
+  subscribeAllUsers,
+} from '../services/usersService';
+import {
+  USER_ROLES,
+  type Match,
+  type SeasonFilter,
+  type TeamConfig,
+  type TeamId,
+  type UserProfile,
+  type UserRole,
+} from '../types';
 import { formatMatchDate, getMatchResult, getMatchSeason } from '../utils/stats';
 import { isPlaceholderUrl, parseYouTubeUrl } from '../utils/video';
 
-type AdminTab = 'partidos' | 'equipos' | 'temporadas';
+type AdminTab = 'partidos' | 'equipos' | 'temporadas' | 'usuarios';
 type TeamBranch = TeamConfig['branch'];
 
 const BRANCHES: readonly TeamBranch[] = ['Damas', 'Caballeros', 'Formativas', 'Mixto'] as const;
@@ -116,7 +132,9 @@ export function AdminPage() {
       ? 'equipos'
       : tabParam === 'temporadas'
         ? 'temporadas'
-        : 'partidos';
+        : tabParam === 'usuarios'
+          ? 'usuarios'
+          : 'partidos';
 
   const flashMessage = (location.state as { flash?: string } | null)?.flash;
 
@@ -166,6 +184,130 @@ export function AdminPage() {
   });
   const [savingSeason, setSavingSeason] = useState(false);
 
+  // User management state
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState<boolean>(false);
+  const [newUserDisplayName, setNewUserDisplayName] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserRole, setNewUserRole] = useState<UserRole>('Entrenador');
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    displayName: string;
+    email: string;
+    password: string;
+    role: UserRole;
+  } | null>(null);
+  const [credsCopied, setCredsCopied] = useState(false);
+  const [busyUserUid, setBusyUserUid] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setUsers([]);
+      return;
+    }
+    setLoadingUsers(true);
+    const unsub = subscribeAllUsers(
+      (list) => {
+        setUsers(list);
+        setLoadingUsers(false);
+      },
+      () => {
+        setLoadingUsers(false);
+      }
+    );
+    return () => unsub();
+  }, [isAdmin]);
+
+  const handleGeneratePassword = () => {
+    const num = Math.floor(1000 + Math.random() * 9000);
+    setNewUserPassword(`CAT-${num}`);
+  };
+
+  const handleCreateUser = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    setActionError(null);
+    setActionSuccess(null);
+    setCreatedCredentials(null);
+    setCreatingUser(true);
+    try {
+      const created = await adminCreateUserAccount({
+        displayName: newUserDisplayName,
+        email: newUserEmail,
+        password: newUserPassword,
+        role: newUserRole,
+      });
+      setCreatedCredentials({
+        displayName: created.displayName,
+        email: created.email,
+        password: newUserPassword,
+        role: created.role,
+      });
+      setCredsCopied(false);
+      setNewUserDisplayName('');
+      setNewUserEmail('');
+      setNewUserPassword('');
+      setActionSuccess(`Usuario "${created.displayName}" creado correctamente.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'No se pudo crear el usuario.');
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleCopyCredentials = async () => {
+    if (!createdCredentials) return;
+    const text = [
+      `Video CAT — Acceso para ${createdCredentials.displayName} (${createdCredentials.role})`,
+      `Portal: https://baltha-regner.github.io/video-cat/login`,
+      `Usuario: ${createdCredentials.email}`,
+      `Clave: ${createdCredentials.password}`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCredsCopied(true);
+      window.setTimeout(() => setCredsCopied(false), 3000);
+    } catch {
+      setCredsCopied(false);
+    }
+  };
+
+  const handleUpdateUserRole = async (u: UserProfile, role: UserRole) => {
+    if (!isAdmin) return;
+    setBusyUserUid(u.uid);
+    setActionError(null);
+    try {
+      await adminUpdateUserProfile({ ...u, role });
+      setActionSuccess(`Rol de ${u.displayName} actualizado a ${role}.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'No se pudo actualizar el rol.');
+    } finally {
+      setBusyUserUid(null);
+    }
+  };
+
+  const handleToggleUserCanComment = async (u: UserProfile) => {
+    if (!isAdmin) return;
+    setBusyUserUid(u.uid);
+    setActionError(null);
+    const nextAllowed = !(u.canComment !== false);
+    try {
+      await adminUpdateUserProfile({ ...u, canComment: nextAllowed });
+      setActionSuccess(
+        nextAllowed
+          ? `Comentarios habilitados para ${u.displayName}.`
+          : `Comentarios bloqueados para ${u.displayName}.`
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'No se pudo actualizar el estado del usuario.'
+      );
+    } finally {
+      setBusyUserUid(null);
+    }
+  };
+
   const matchCountsByTeam = useMemo(() => {
     const map = new Map<string, number>();
     for (const m of allMatches) {
@@ -207,6 +349,8 @@ export function AdminPage() {
       setSearchParams({ tab: 'equipos' });
     } else if (tab === 'temporadas') {
       setSearchParams({ tab: 'temporadas' });
+    } else if (tab === 'usuarios') {
+      setSearchParams({ tab: 'usuarios' });
     } else {
       setSearchParams({});
     }
@@ -665,6 +809,26 @@ export function AdminPage() {
               }`}
             >
               {configuredSeasons.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => switchTab('usuarios')}
+            className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              activeTab === 'usuarios'
+                ? 'border-[#1A0B0D] bg-[#1A0B0D] text-white'
+                : 'border-[#1A0B0D]/15 bg-[#F8FAFC] text-[#2A1518]/75 hover:border-[#1A0B0D]/40 hover:text-[#1A0B0D]'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            Usuarios
+            <span
+              className={`rounded px-1.5 py-0.5 font-mono-tech text-[10px] ${
+                activeTab === 'usuarios' ? 'bg-white/15 text-[#FF7A82]' : 'bg-[#1A0B0D]/8 text-[#1A0B0D]'
+              }`}
+            >
+              {users.length}
             </span>
           </button>
         </div>
@@ -1458,6 +1622,249 @@ export function AdminPage() {
                 </article>
               );
             })}
+          </div>
+        </section>
+      )}
+
+      {/* ==================== TAB: USUARIOS ==================== */}
+      {activeTab === 'usuarios' && (
+        <section className="mt-5 space-y-5">
+          {/* Create User Card */}
+          <div className="bp-panel overflow-hidden rounded-xl">
+            <div className="flex items-center gap-2 border-b border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3">
+              <span className="flex h-6 w-6 items-center justify-center rounded border border-[#1A0B0D]/15 bg-[#1A0B0D] text-[#FF7A82]">
+                <UserPlus className="h-3.5 w-3.5" />
+              </span>
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
+                  Generar usuario para entrenador / jugador
+                </h2>
+                <p className="text-[11px] text-[#2A1518]/60">
+                  Tu sesión de administrador no se cierra al crear cuentas nuevas.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={(e) => void handleCreateUser(e)} className="space-y-4 p-4 sm:p-5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label htmlFor="usr-name" className={LABEL_CLS}>
+                    Nombre y apellido *
+                  </label>
+                  <input
+                    id="usr-name"
+                    type="text"
+                    required
+                    value={newUserDisplayName}
+                    onChange={(e) => setNewUserDisplayName(e.target.value)}
+                    placeholder="DT Juan Pérez"
+                    className={INPUT_CLS}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="usr-email" className={LABEL_CLS}>
+                    Correo electrónico *
+                  </label>
+                  <input
+                    id="usr-email"
+                    type="email"
+                    required
+                    value={newUserEmail}
+                    onChange={(e) => setNewUserEmail(e.target.value)}
+                    placeholder="juan.perez@club.com"
+                    className={INPUT_CLS}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="usr-pass" className={LABEL_CLS}>
+                    Contraseña (mín. 6) *
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      id="usr-pass"
+                      type="text"
+                      required
+                      minLength={6}
+                      value={newUserPassword}
+                      onChange={(e) => setNewUserPassword(e.target.value)}
+                      placeholder="CAT-4829"
+                      className={INPUT_MONO_CLS}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleGeneratePassword}
+                      title="Generar contraseña aleatoria"
+                      className="shrink-0 rounded-md border border-[#1A0B0D]/20 bg-[#F8FAFC] px-2.5 text-xs font-semibold text-[#1A0B0D] hover:border-[#1A0B0D] cursor-pointer"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="usr-role" className={LABEL_CLS}>
+                    Rol
+                  </label>
+                  <select
+                    id="usr-role"
+                    value={newUserRole}
+                    onChange={(e) => setNewUserRole(e.target.value as UserRole)}
+                    className={INPUT_CLS}
+                  >
+                    {USER_ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-[#2A1518]/60">
+                  Los usuarios que ingresen con <strong>Google</strong> aparecen automáticamente en
+                  la lista de abajo apenas inicien sesión una vez.
+                </p>
+                <button
+                  type="submit"
+                  disabled={!isAdmin || creatingUser}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
+                >
+                  {creatingUser ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <UserPlus className="h-3.5 w-3.5" />
+                  )}
+                  Crear usuario
+                </button>
+              </div>
+            </form>
+
+            {createdCredentials && (
+              <div className="mx-4 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/10 p-3.5 text-xs sm:mx-5 sm:mb-5">
+                <div className="space-y-0.5">
+                  <p className="font-bold text-[#15803D]">
+                    Acceso listo para {createdCredentials.displayName} ({createdCredentials.role})
+                  </p>
+                  <p className="font-mono-tech text-[11px] text-[#1A0B0D]">
+                    {createdCredentials.email} · Clave:{' '}
+                    <strong>{createdCredentials.password}</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCredentials()}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#15803D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#166534] cursor-pointer"
+                >
+                  {credsCopied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      Copiado
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copiar acceso para WhatsApp
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Registered Users List */}
+          <div className="bp-panel overflow-hidden rounded-xl">
+            <div className="flex items-center justify-between border-b border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
+                Usuarios registrados ({users.length})
+              </h2>
+            </div>
+
+            {loadingUsers ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-xs text-[#2A1518]/60">
+                <Loader2 className="h-4 w-4 animate-spin text-[#E11D2E]" />
+                Cargando usuarios...
+              </div>
+            ) : users.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#2A1518]/60">
+                Todavía no hay usuarios registrados. Creá uno arriba o ingresá con Google.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#1A0B0D]/10">
+                {users.map((u) => {
+                  const busy = busyUserUid === u.uid;
+                  const canComment = u.canComment !== false;
+                  const initial = u.displayName.trim().slice(0, 1).toUpperCase() || 'U';
+                  return (
+                    <article
+                      key={u.uid}
+                      className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {u.photoURL ? (
+                          <img
+                            src={u.photoURL}
+                            alt={u.displayName}
+                            referrerPolicy="no-referrer"
+                            className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-[#1A0B0D]/10"
+                          />
+                        ) : (
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1A0B0D] font-mono-tech text-xs font-bold text-[#FF7A82]">
+                            {initial}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-sm font-bold text-[#1A0B0D]">
+                              {u.displayName}
+                            </span>
+                            <span className="rounded border border-[#1A0B0D]/12 bg-[#F8FAFC] px-1.5 py-0.5 font-mono-tech text-[9px] font-semibold uppercase text-[#2A1518]/65">
+                              {u.provider === 'google' ? 'Google' : 'Correo'}
+                            </span>
+                          </div>
+                          <p className="truncate font-mono-tech text-[11px] text-[#2A1518]/60">
+                            {u.email}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label={`Rol de ${u.displayName}`}
+                          value={u.role}
+                          disabled={busy || !isAdmin}
+                          onChange={(e) =>
+                            void handleUpdateUserRole(u, e.target.value as UserRole)
+                          }
+                          className="rounded-md border border-[#1A0B0D]/20 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1A0B0D] focus:border-[#B91C1C] focus:outline-none disabled:opacity-50"
+                        >
+                          {USER_ROLES.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          disabled={busy || !isAdmin}
+                          onClick={() => void handleToggleUserCanComment(u)}
+                          className={`rounded-md border px-2.5 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                            canComment
+                              ? 'border-[#22C55E]/40 bg-[#22C55E]/12 text-[#15803D] hover:bg-[#22C55E]/20'
+                              : 'border-[#EF4444]/40 bg-[#EF4444]/10 text-[#B91C1C] hover:bg-[#EF4444]/20'
+                          }`}
+                        >
+                          {canComment ? 'Comentarios: Habilitado' : 'Comentarios: Bloqueado'}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
       )}

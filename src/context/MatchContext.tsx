@@ -98,8 +98,8 @@ interface MatchContextValue {
 const MatchContext = createContext<MatchContextValue | undefined>(undefined);
 
 export function MatchProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  const analystMode = Boolean(user);
+  const { user, isAdmin } = useAuth();
+  const analystMode = Boolean(user && isAdmin);
 
   const backendMode: BackendMode = isFirebaseConfigured ? 'firebase' : 'demo';
 

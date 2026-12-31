@@ -12,19 +12,52 @@ import {
 import { APP_CONFIG } from '../config';
 import { useAuth } from '../context/AuthContext';
 
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4.5 w-4.5 shrink-0" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+      />
+    </svg>
+  );
+}
+
 export function LoginPage() {
-  const { user, loading, isFirebaseConfigured, signIn, sendResetPassword } = useAuth();
+  const {
+    user,
+    isAdmin,
+    loading,
+    adminCheckPending,
+    isFirebaseConfigured,
+    signIn,
+    signInWithGoogle,
+    sendResetPassword,
+  } = useAuth();
   const location = useLocation();
-  const redirectTo = (location.state as { from?: string } | null)?.from || '/admin';
+  const explicitFrom = (location.state as { from?: string } | null)?.from;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [resetMode, setResetMode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resetSent, setResetSent] = useState<string | null>(null);
 
-  if (loading) {
+  if (loading || adminCheckPending) {
     return (
       <main className="mx-auto flex max-w-md flex-col items-center justify-center px-4 py-20 text-center">
         <Loader2 className="h-7 w-7 animate-spin text-[#E11D2E]" />
@@ -33,8 +66,20 @@ export function LoginPage() {
   }
 
   if (user) {
+    const redirectTo = explicitFrom || (isAdmin ? '/admin' : '/');
     return <Navigate to={redirectTo} replace />;
   }
+
+  const handleGoogleSignIn = async () => {
+    setError(null);
+    setResetSent(null);
+    setGoogleSubmitting(true);
+    const res = await signInWithGoogle();
+    setGoogleSubmitting(false);
+    if (!res.ok) {
+      setError(res.error);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -91,15 +136,15 @@ export function LoginPage() {
           />
           <span className="mt-3 inline-flex items-center gap-1.5 rounded border border-[#E11D2E]/40 bg-[#E11D2E]/10 px-2.5 py-0.5 font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#B91C1C]">
             <Lock className="h-3 w-3" />
-            Acceso privado
+            Acceso Club
           </span>
           <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight text-[#1A0B0D]">
-            {resetMode ? 'Recuperar contraseña' : 'Modo Analista'}
+            {resetMode ? 'Recuperar contraseña' : `Ingresar a ${APP_CONFIG.appName}`}
           </h1>
           <p className="mt-1 text-xs leading-relaxed text-[#2A1518]/65">
             {resetMode
-              ? 'Ingresá el correo de tu cuenta autorizada para recibir el enlace de recuperación.'
-              : 'Ingresá con tu cuenta autorizada para cargar, editar o eliminar partidos en tiempo real.'}
+              ? 'Ingresá el correo de tu cuenta para recibir el enlace de recuperación.'
+              : 'Entrá con Google o con tu usuario del club para comentar partidos y clips. Los administradores acceden también al panel de gestión.'}
           </p>
         </div>
 
@@ -108,111 +153,134 @@ export function LoginPage() {
             <p className="font-bold text-amber-900">
               Firebase todavía no está conectado en este entorno.
             </p>
-            <ol className="list-decimal space-y-1.5 pl-4 leading-relaxed text-[#2A1518]/85">
-              <li>Creá un proyecto gratis en Firebase Console con Firestore y Auth (Email/Password).</li>
-              <li>
-                Definí las variables <code className="font-mono-tech font-semibold">VITE_FIREBASE_*</code>{' '}
-                en <code className="font-mono-tech font-semibold">.env.local</code> o en GitHub
-                Actions Variables (<code className="font-mono-tech">Settings → Secrets and variables → Actions → Variables</code>).
-              </li>
-              <li>Creá tu usuario en Authentication y su documento en <code className="font-mono-tech font-semibold">admins/&lt;UID&gt;</code>.</li>
-              <li>Desplegá las reglas de <code className="font-mono-tech font-semibold">firestore.rules</code>.</li>
-            </ol>
+            <p className="leading-relaxed text-[#2A1518]/85">
+              Definí las variables <code className="font-mono-tech font-semibold">VITE_FIREBASE_*</code>{' '}
+              en <code className="font-mono-tech font-semibold">.env.local</code> o en GitHub
+              Actions Variables.
+            </p>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            <div>
-              <label
-                htmlFor="login-email"
-                className="mb-1 block font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#2A1518]/70"
-              >
-                Correo electrónico
-              </label>
-              <div className="relative">
-                <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#2A1518]/40" />
-                <input
-                  id="login-email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="analista@club.com"
-                  className="w-full rounded-md border border-[#1A0B0D]/20 bg-white py-2.5 pr-3 pl-9 text-sm text-[#1A0B0D] placeholder:text-[#2A1518]/35 focus:border-[#B91C1C] focus:outline-none"
-                />
-              </div>
-            </div>
-
+          <div className="mt-6 space-y-4">
             {!resetMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleGoogleSignIn()}
+                  disabled={googleSubmitting || submitting}
+                  className="flex w-full items-center justify-center gap-2.5 rounded-md border border-[#1A0B0D]/20 bg-white px-4 py-2.5 text-sm font-bold text-[#1A0B0D] shadow-xs transition-colors hover:border-[#1A0B0D] hover:bg-[#F8FAFC] disabled:opacity-60 cursor-pointer"
+                >
+                  {googleSubmitting ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-[#E11D2E]" />
+                  ) : (
+                    <GoogleIcon />
+                  )}
+                  Continuar con Google
+                </button>
+
+                <div className="relative flex items-center py-0.5">
+                  <div className="flex-grow border-t border-[#1A0B0D]/12" />
+                  <span className="mx-3 font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#2A1518]/45">
+                    o con correo y contraseña
+                  </span>
+                  <div className="flex-grow border-t border-[#1A0B0D]/12" />
+                </div>
+              </>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label
-                  htmlFor="login-password"
+                  htmlFor="login-email"
                   className="mb-1 block font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#2A1518]/70"
                 >
-                  Contraseña
+                  Correo electrónico
                 </label>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#2A1518]/40" />
+                  <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#2A1518]/40" />
                   <input
-                    id="login-password"
-                    type="password"
-                    autoComplete="current-password"
+                    id="login-email"
+                    type="email"
+                    autoComplete="email"
                     required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="entrenador@club.com"
                     className="w-full rounded-md border border-[#1A0B0D]/20 bg-white py-2.5 pr-3 pl-9 text-sm text-[#1A0B0D] placeholder:text-[#2A1518]/35 focus:border-[#B91C1C] focus:outline-none"
                   />
                 </div>
               </div>
-            )}
 
-            {error && (
-              <div className="flex items-start gap-2 rounded-md border border-[#EF4444]/40 bg-[#EF4444]/10 p-3 text-xs text-[#B91C1C]">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            {resetSent && (
-              <div className="flex items-start gap-2 rounded-md border border-[#22C55E]/40 bg-[#22C55E]/12 p-3 text-xs text-[#15803D]">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{resetSent}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-md bg-[#E11D2E] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
-            >
-              {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <ShieldCheck className="h-4 w-4" />
+              {!resetMode && (
+                <div>
+                  <label
+                    htmlFor="login-password"
+                    className="mb-1 block font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#2A1518]/70"
+                  >
+                    Contraseña
+                  </label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#2A1518]/40" />
+                    <input
+                      id="login-password"
+                      type="password"
+                      autoComplete="current-password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full rounded-md border border-[#1A0B0D]/20 bg-white py-2.5 pr-3 pl-9 text-sm text-[#1A0B0D] placeholder:text-[#2A1518]/35 focus:border-[#B91C1C] focus:outline-none"
+                    />
+                  </div>
+                </div>
               )}
-              {resetMode ? 'Enviar enlace de recuperación' : 'Ingresar al Modo Analista'}
-            </button>
 
-            <div className="text-center">
+              {error && (
+                <div className="flex items-start gap-2 rounded-md border border-[#EF4444]/40 bg-[#EF4444]/10 p-3 text-xs text-[#B91C1C]">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {resetSent && (
+                <div className="flex items-start gap-2 rounded-md border border-[#22C55E]/40 bg-[#22C55E]/12 p-3 text-xs text-[#15803D]">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{resetSent}</span>
+                </div>
+              )}
+
               <button
-                type="button"
-                onClick={() => {
-                  setResetMode((v) => !v);
-                  setError(null);
-                  setResetSent(null);
-                }}
-                className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                type="submit"
+                disabled={submitting || googleSubmitting}
+                className="flex w-full items-center justify-center gap-2 rounded-md bg-[#E11D2E] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition-colors hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
               >
-                {resetMode ? 'Volver a iniciar sesión' : '¿Olvidaste tu contraseña?'}
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="h-4 w-4" />
+                )}
+                {resetMode ? 'Enviar enlace de recuperación' : 'Ingresar con correo'}
               </button>
-            </div>
-          </form>
+
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetMode((v) => !v);
+                    setError(null);
+                    setResetSent(null);
+                  }}
+                  className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                >
+                  {resetMode ? 'Volver a iniciar sesión' : '¿Olvidaste tu contraseña?'}
+                </button>
+              </div>
+            </form>
+          </div>
         )}
       </section>
 
       <p className="mt-4 text-center text-[11px] text-[#2A1518]/55">
-        Sin registro público. Las cuentas de analista se administran desde Firebase Console.
+        ¿No tenés cuenta? Ingresá directo con Google o pedile tu usuario al analista del club.
       </p>
     </main>
   );

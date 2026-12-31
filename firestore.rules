@@ -78,6 +78,47 @@ rules_version = '2';
 // Access: Users may `get` only their own doc to check admin status.
 //         `list` and all writes are denied; managed strictly via Firebase Console / Admin SDK.
 //
+// Collection: /matches/{matchId}/comments/{commentId}
+// Document ID: commentId (must equal data.id; non-empty string, 1..120 chars)
+// Read access: Public portal so everyone opening a match can read coach discussions
+// Write access: Signed-in users whose /users/{uid} does not disable canComment, or admins.
+//               Updates and deletes restricted to the comment author or admins.
+// Fields:
+//   - id: string (required, immutable, must equal commentId, 1..120 chars)
+//   - matchId: string (required, immutable, must equal path matchId)
+//   - authorUid: string (required, immutable, must equal request.auth.uid on create, 1..128 chars)
+//   - authorName: string (required, 1..80 chars)
+//   - authorRole: string (required, enum: 'Entrenador' | 'Analista' | 'Jugador' | 'Staff')
+//   - authorPhotoURL: string (optional, '' or http(s):// URL <= 500 chars)
+//   - kind: string (required, enum: 'comentario' | 'conclusion' | 'fortaleza' | 'mejora')
+//   - body: string (required, 1..1500 chars)
+//   - clipId: string (optional, 0..80 chars)
+//   - clipTitle: string (optional, 0..140 chars)
+//   - clipQuarter: string (optional, enum: '' | 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'SO')
+//   - clipClock: string (optional, 0..16 chars)
+//   - clipTimestampSeconds: int (optional, 0..86400)
+//   - replyToId: string (optional, 0..120 chars)
+//   - replyToAuthor: string (optional, 0..80 chars)
+//   - replyToExcerpt: string (optional, 0..140 chars)
+//   - createdAt: int (required, immutable, > 0)
+//   - updatedAt: int (optional, >= 0)
+//
+// Collection: /users/{uid}
+// Document ID: Firebase Auth UID (must equal data.uid)
+// Read access: `get` by owner or admin only (contains PII email); `list` by admin only.
+// Write access: Create by admin, or self-create with canComment == true and role != 'Analista'.
+//               Update by admin, or self-update with uid/canComment/role/createdAt immutable.
+//               Delete by admin only.
+// Fields:
+//   - uid: string (required, immutable, must equal path uid)
+//   - displayName: string (required, 1..80 chars)
+//   - email: string (required, 1..160 chars)
+//   - role: string (required, enum: 'Entrenador' | 'Analista' | 'Jugador' | 'Staff')
+//   - photoURL: string (optional, '' or http(s):// URL <= 500 chars)
+//   - provider: string (optional, enum: '' | 'google' | 'password')
+//   - canComment: bool (required, must be true on non-admin create, immutable for non-admins)
+//   - createdAt: int (required, > 0, immutable for non-admins)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -240,6 +281,79 @@ service cloud.firestore {
              ds is string && ds.matches('^20[0-9]{2}$') && ds in se;
     }
 
+    function canPostComment() {
+      return request.auth != null &&
+             (isAdmin() ||
+              !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('canComment', true) == true);
+    }
+
+    function isValidCommentMeta(d) {
+      let ci = d.get('clipId', '');
+      let ct = d.get('clipTitle', '');
+      let cq = d.get('clipQuarter', '');
+      let cc = d.get('clipClock', '');
+      let ts = d.get('clipTimestampSeconds', 0);
+      let ri = d.get('replyToId', '');
+      let ra = d.get('replyToAuthor', '');
+      let re = d.get('replyToExcerpt', '');
+      return ci is string && ci.size() <= 80 &&
+             ct is string && ct.size() <= 140 &&
+             cq in ['', 'Q1', 'Q2', 'Q3', 'Q4', 'SO'] &&
+             cc is string && cc.size() <= 16 &&
+             ts is int && ts >= 0 && ts <= 86400 &&
+             ri is string && ri.size() <= 120 &&
+             ra is string && ra.size() <= 80 &&
+             re is string && re.size() <= 140;
+    }
+
+    function isValidComment(d, matchId, commentId) {
+      let au = d.authorUid;
+      let an = d.authorName;
+      let bd = d.body;
+      let ca = d.createdAt;
+      let ua = d.get('updatedAt', 0);
+      let ap = d.get('authorPhotoURL', '');
+      return d.keys().hasOnly([
+               'id', 'matchId', 'clipId', 'clipTitle', 'clipQuarter', 'clipClock',
+               'clipTimestampSeconds', 'authorUid', 'authorName', 'authorRole',
+               'authorPhotoURL', 'kind', 'body', 'replyToId', 'replyToAuthor',
+               'replyToExcerpt', 'createdAt', 'updatedAt'
+             ]) &&
+             d.id == commentId && commentId.size() <= 120 &&
+             d.matchId == matchId &&
+             au is string && au.size() > 0 && au.size() <= 128 &&
+             an is string && an.size() > 0 && an.size() <= 80 &&
+             d.authorRole in ['Entrenador', 'Analista', 'Jugador', 'Staff'] &&
+             d.kind in ['comentario', 'conclusion', 'fortaleza', 'mejora'] &&
+             bd is string && bd.size() > 0 && bd.size() <= 1500 &&
+             ca is int && ca > 0 &&
+             ua is int && ua >= 0 &&
+             ap is string && ap.size() <= 500 && ap.matches('^(|https?://.*)$') &&
+             isValidCommentMeta(d);
+    }
+
+    function isValidUserProfile(d, uid) {
+      let dn = d.displayName;
+      let em = d.email;
+      let cc = d.canComment;
+      let ca = d.createdAt;
+      let ph = d.get('photoURL', '');
+      let pv = d.get('provider', '');
+      return d.keys().hasOnly([
+               'uid', 'displayName', 'email', 'role', 'photoURL',
+               'provider', 'canComment', 'createdAt'
+             ]) &&
+             d.uid == uid &&
+             dn is string && dn.size() > 0 && dn.size() <= 80 &&
+             em is string && em.size() > 0 && em.size() <= 160 &&
+             d.role in ['Entrenador', 'Analista', 'Jugador', 'Staff'] &&
+             cc is bool &&
+             ca is int && ca > 0 &&
+             ph is string && ph.size() <= 500 && ph.matches('^(|https?://.*)$') &&
+             pv in ['', 'google', 'password'];
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -252,6 +366,23 @@ service cloud.firestore {
                        request.resource.data.id == resource.data.id &&
                        isValidMatch(request.resource.data, matchId);
       allow delete: if isAdmin();
+    }
+
+    // Public coach/player discussions (global and per-clip) scoped to each match
+    match /matches/{matchId}/comments/{commentId} {
+      allow read: if true;
+      allow create: if canPostComment() &&
+                       request.resource.data.authorUid == request.auth.uid &&
+                       isValidComment(request.resource.data, matchId, commentId);
+      allow update: if request.auth != null &&
+                       (resource.data.authorUid == request.auth.uid || isAdmin()) &&
+                       request.resource.data.id == resource.data.id &&
+                       request.resource.data.matchId == resource.data.matchId &&
+                       request.resource.data.authorUid == resource.data.authorUid &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       isValidComment(request.resource.data, matchId, commentId);
+      allow delete: if request.auth != null &&
+                       (resource.data.authorUid == request.auth.uid || isAdmin());
     }
 
     // Public team catalog for coaches and players; writes restricted to admins
@@ -277,6 +408,27 @@ service cloud.firestore {
     match /admins/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
       allow list, write: if false;
+    }
+
+    // User profiles for Google Sign-In and admin-created Email/Password accounts
+    match /users/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidUserProfile(request.resource.data, uid) &&
+                       (isAdmin() ||
+                        (request.auth != null &&
+                         request.auth.uid == uid &&
+                         request.resource.data.canComment == true &&
+                         request.resource.data.role != 'Analista'));
+      allow update: if isValidUserProfile(request.resource.data, uid) &&
+                       request.resource.data.uid == resource.data.uid &&
+                       (isAdmin() ||
+                        (request.auth != null &&
+                         request.auth.uid == uid &&
+                         request.resource.data.canComment == resource.data.canComment &&
+                         request.resource.data.role == resource.data.role &&
+                         request.resource.data.createdAt == resource.data.createdAt));
+      allow delete: if isAdmin();
     }
 
     // Default deny for all other paths

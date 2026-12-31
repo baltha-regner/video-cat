@@ -3,31 +3,31 @@ import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Calendar,
-  CheckCircle2,
   Clapperboard,
-  Compass,
   ExternalLink,
-  FileText,
   Flame,
   MapPin,
+  MessageSquare,
   Pencil,
   Play,
   Search,
-  AlertTriangle,
   X,
 } from 'lucide-react';
 import { APP_CONFIG } from '../config';
 import { useMatches } from '../context/MatchContext';
+import { isFirebaseConfigured } from '../lib/firebase';
+import { MatchCommentsPanel } from '../components/MatchCommentsPanel';
 import { MatchStatsPanel } from '../components/MatchStatsPanel';
 import { PitchHeatmap } from '../components/PitchHeatmap';
 import { ResultBadge } from '../components/ResultBadge';
 import { VideoPlayerPanel } from '../components/VideoPlayerPanel';
+import { subscribeMatchComments } from '../services/commentsService';
 import {
   CLIP_CATEGORIES,
-  type AnalystNote,
   type ClipCategory,
   type HeatmapPointCategory,
   type HeatmapTeamSide,
+  type MatchComment,
   type VideoClip,
 } from '../types';
 import { isGoalOutcomeText } from '../utils/clipsImporter';
@@ -54,30 +54,6 @@ const DEFAULT_CATEGORY_BADGE =
 
 const CLIP_PAGE_SIZE = 60;
 
-const NOTE_STYLES: Record<
-  AnalystNote['type'],
-  { border: string; badge: string; label: string; icon: typeof CheckCircle2 }
-> = {
-  fortaleza: {
-    border: 'border-l-[#22C55E]',
-    badge: 'bg-[#22C55E]/12 text-[#15803D]',
-    label: 'Fortaleza',
-    icon: CheckCircle2,
-  },
-  clave: {
-    border: 'border-l-[#E11D2E]',
-    badge: 'bg-[#E11D2E]/15 text-[#991B1B]',
-    label: 'Clave táctica',
-    icon: Compass,
-  },
-  mejora: {
-    border: 'border-l-[#EF4444]',
-    badge: 'bg-[#EF4444]/12 text-[#B91C1C]',
-    label: 'A mejorar',
-    icon: AlertTriangle,
-  },
-};
-
 export function MatchViewPage() {
   const { teamId, matchId } = useParams<{ teamId: string; matchId: string }>();
   const { getMatchById, getTeamById, analystMode } = useMatches();
@@ -90,9 +66,15 @@ export function MatchViewPage() {
   const [clipSearch, setClipSearch] = useState<string>('');
   const [displayLimit, setDisplayLimit] = useState<number>(CLIP_PAGE_SIZE);
   const [activeClip, setActiveClip] = useState<VideoClip | null>(null);
+  const [comments, setComments] = useState<MatchComment[]>([]);
+  const [loadingComments, setLoadingComments] = useState<boolean>(isFirebaseConfigured);
+  const [commentsError, setCommentsError] = useState<string | null>(null);
+  const [composerTarget, setComposerTarget] = useState<'global' | 'clip'>('global');
+  const [composerFocusTick, setComposerFocusTick] = useState<number>(0);
   const [hmTeamFilter, setHmTeamFilter] = useState<'all' | HeatmapTeamSide>('all');
   const [hmCategoryFilter, setHmCategoryFilter] = useState<'all' | HeatmapPointCategory>('all');
   const playerContainerRef = useRef<HTMLDivElement>(null);
+  const commentsPanelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setSelectedCategory('Todos');
@@ -101,9 +83,42 @@ export function MatchViewPage() {
     setClipSearch('');
     setDisplayLimit(CLIP_PAGE_SIZE);
     setActiveClip(null);
+    setComposerTarget('global');
     setHmTeamFilter('all');
     setHmCategoryFilter('all');
   }, [matchId]);
+
+  useEffect(() => {
+    if (!matchId || !isFirebaseConfigured) {
+      setComments([]);
+      setLoadingComments(false);
+      setCommentsError(null);
+      return;
+    }
+    setLoadingComments(true);
+    setCommentsError(null);
+    const unsub = subscribeMatchComments(
+      matchId,
+      (next) => {
+        setComments(next);
+        setLoadingComments(false);
+        setCommentsError(null);
+      },
+      (err) => {
+        setCommentsError(err.message || 'No se pudieron cargar los comentarios.');
+        setLoadingComments(false);
+      }
+    );
+    return () => unsub();
+  }, [matchId]);
+
+  const commentCountsByClip = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of comments) {
+      if (c.clipId) map.set(c.clipId, (map.get(c.clipId) ?? 0) + 1);
+    }
+    return map;
+  }, [comments]);
 
   useEffect(() => {
     setDisplayLimit(CLIP_PAGE_SIZE);
@@ -210,9 +225,39 @@ export function MatchViewPage() {
 
   const handleSelectClip = (clip: VideoClip) => {
     setActiveClip(clip);
+    setComposerTarget('clip');
     // On mobile, scroll smoothly up to the embedded video player
     if (window.innerWidth < 1024 && playerContainerRef.current) {
       playerContainerRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const handleCommentOnClip = (clip: VideoClip) => {
+    setActiveClip(clip);
+    setComposerTarget('clip');
+    setComposerFocusTick((n) => n + 1);
+    commentsPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const handleJumpToClipFromComment = (comment: MatchComment) => {
+    if (!comment.clipId) return;
+    const found = match.clips.find((c) => c.id === comment.clipId);
+    if (found) {
+      handleSelectClip(found);
+      playerContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    if (typeof comment.clipTimestampSeconds === 'number') {
+      const fallbackClip: VideoClip = {
+        id: comment.clipId,
+        title: comment.clipTitle || 'Clip comentado',
+        category: 'Ingresos',
+        quarter: comment.clipQuarter || 'Q1',
+        matchClock: comment.clipClock || '00:00',
+        timestampSeconds: comment.clipTimestampSeconds,
+      };
+      setActiveClip(fallbackClip);
+      playerContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
 
@@ -391,56 +436,20 @@ export function MatchViewPage() {
             </section>
           )}
 
-          {/* Analyst Notes */}
-          <section className="bp-panel overflow-hidden rounded-lg">
-            <div className="flex items-center justify-between border-b border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded border border-[#1A0B0D]/15 bg-[#1A0B0D] text-[#FF7A82]">
-                  <FileText className="h-3.5 w-3.5" />
-                </span>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
-                  Notas del Analista
-                </h2>
-              </div>
-              {match.analyst && (
-                <span className="font-mono-tech text-[11px] text-[#2A1518]/60">
-                  {match.analyst}
-                </span>
-              )}
-            </div>
-
-            <div className="space-y-3 p-4 sm:p-5">
-              {match.analystNotes.length === 0 ? (
-                <p className="text-xs text-[#2A1518]/60">
-                  Sin conclusiones cargadas para este partido.
-                </p>
-              ) : (
-                match.analystNotes.map((note, idx) => {
-                  const style = NOTE_STYLES[note.type];
-                  const Icon = style.icon;
-                  return (
-                    <article
-                      key={`${note.title}-${idx}`}
-                      className={`rounded-md border border-[#1A0B0D]/10 border-l-4 ${style.border} bg-[#F8FAFC] p-3.5`}
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono-tech text-[10px] font-semibold uppercase tracking-wide ${style.badge}`}
-                        >
-                          <Icon className="h-3 w-3" />
-                          {style.label}
-                        </span>
-                        <h3 className="text-sm font-bold text-[#1A0B0D]">{note.title}</h3>
-                      </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-[#2A1518]/80 sm:text-sm">
-                        {note.body}
-                      </p>
-                    </article>
-                  );
-                })
-              )}
-            </div>
-          </section>
+          {/* Coach Comments & Conclusions */}
+          <div ref={commentsPanelRef} className="scroll-mt-20">
+            <MatchCommentsPanel
+              match={match}
+              comments={comments}
+              loadingComments={loadingComments}
+              commentsError={commentsError}
+              activeClip={activeClip}
+              composerTarget={composerTarget}
+              onChangeComposerTarget={setComposerTarget}
+              onJumpToClip={handleJumpToClipFromComment}
+              composerFocusTick={composerFocusTick}
+            />
+          </div>
         </div>
 
         {/* Right Column: Filterable Clips / Tags Index (hidden when match has 0 clips) */}
@@ -657,9 +666,20 @@ export function MatchViewPage() {
                             </div>
                           </button>
 
-                          {/* External quick link row */}
-                          {clipExternalUrl && !clipIsPlaceholder && (
-                            <div className="flex justify-end px-3.5 pb-2.5">
+                          {/* Clip footer actions: Comment + External quick link */}
+                          <div className="flex items-center justify-between gap-2 px-3.5 pb-2.5">
+                            <button
+                              type="button"
+                              onClick={() => handleCommentOnClip(clip)}
+                              className="inline-flex items-center gap-1 rounded border border-[#1A0B0D]/15 bg-[#F8FAFC] px-2 py-0.5 font-mono-tech text-[10px] font-semibold text-[#1A0B0D] transition-colors hover:border-[#E11D2E] hover:text-[#B91C1C] cursor-pointer"
+                            >
+                              <MessageSquare className="h-2.5 w-2.5" />
+                              {(commentCountsByClip.get(clip.id) ?? 0) > 0
+                                ? `Comentarios (${commentCountsByClip.get(clip.id)})`
+                                : 'Comentar'}
+                            </button>
+
+                            {clipExternalUrl && !clipIsPlaceholder && (
                               <a
                                 href={clipExternalUrl}
                                 target="_blank"
@@ -669,8 +689,8 @@ export function MatchViewPage() {
                                 Abrir jugada (?t={clip.timestampSeconds}s)
                                 <ExternalLink className="h-2.5 w-2.5" />
                               </a>
-                            </div>
-                          )}
+                            )}
+                          </div>
                         </div>
                       );
                     })}

@@ -7,7 +7,16 @@
   },
   "auth": {
     "providers": {
-      "emailPassword": true
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Video CAT",
+        "supportEmail": "baltharegner0@gmail.com",
+        "authorizedRedirectUris": [
+          "https://video-cat-talleres.firebaseapp.com/__/auth/handler",
+          "https://baltha-regner.github.io/video-cat/",
+          "http://localhost:5173"
+        ]
+      }
     }
   }
 }

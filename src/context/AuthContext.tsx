@@ -7,14 +7,18 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  GoogleAuthProvider,
   onAuthStateChanged,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from '../lib/firebase';
 import { checkIsAdminUser } from '../services/matchesService';
+import { ensureUserProfile, updateOwnUserDisplayName } from '../services/usersService';
+import type { UserProfile } from '../types';
 
 function translateAuthError(err: unknown): string {
   const code =
@@ -33,6 +37,14 @@ function translateAuthError(err: unknown): string {
       return 'Sin conexión a internet. Verificá tu red e intentá de nuevo.';
     case 'auth/user-disabled':
       return 'Esta cuenta fue deshabilitada.';
+    case 'auth/popup-closed-by-user':
+      return 'Se cerró la ventana de Google antes de completar el ingreso.';
+    case 'auth/popup-blocked':
+      return 'El navegador bloqueó la ventana de Google. Permití pop-ups para este sitio e intentá de nuevo.';
+    case 'auth/unauthorized-domain':
+      return 'Este dominio todavía no está autorizado en Firebase Console (Authentication → Settings → Authorized domains).';
+    case 'auth/operation-not-allowed':
+      return 'El acceso con Google todavía no está habilitado en Firebase Authentication.';
     default:
       return err instanceof Error && err.message
         ? err.message
@@ -42,34 +54,57 @@ function translateAuthError(err: unknown): string {
 
 interface AuthContextValue {
   user: User | null;
+  profile: UserProfile | null;
   loading: boolean;
   isAdmin: boolean;
   adminCheckPending: boolean;
   isFirebaseConfigured: boolean;
   signIn: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  signInWithGoogle: () => Promise<{ ok: true } | { ok: false; error: string }>;
   signOut: () => Promise<void>;
   sendResetPassword: (email: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   refreshAdminStatus: () => Promise<boolean>;
+  updateDisplayName: (name: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(isFirebaseConfigured);
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [adminCheckPending, setAdminCheckPending] = useState<boolean>(false);
 
-  const verifyAdmin = useCallback(async (uid: string | null) => {
-    if (!uid) {
+  const hydrateUser = useCallback(async (nextUser: User | null) => {
+    if (!nextUser) {
       setIsAdmin(false);
+      setProfile(null);
       setAdminCheckPending(false);
       return false;
     }
     setAdminCheckPending(true);
     try {
-      const ok = await checkIsAdminUser(uid);
+      const ok = await checkIsAdminUser(nextUser.uid);
       setIsAdmin(ok);
+      try {
+        const userProf = await ensureUserProfile(nextUser, ok);
+        setProfile(userProf);
+      } catch {
+        // Fallback profile in memory if Firestore rules/network delay occurs
+        setProfile({
+          uid: nextUser.uid,
+          displayName: nextUser.displayName?.trim() || nextUser.email?.split('@')[0] || 'Usuario',
+          email: nextUser.email || '',
+          role: ok ? 'Analista' : 'Entrenador',
+          photoURL: nextUser.photoURL ?? undefined,
+          provider: nextUser.providerData.some((p) => p.providerId === 'google.com')
+            ? 'google'
+            : 'password',
+          canComment: true,
+          createdAt: Date.now(),
+        });
+      }
       return ok;
     } finally {
       setAdminCheckPending(false);
@@ -80,6 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!isFirebaseConfigured || !auth) {
       setLoading(false);
       setUser(null);
+      setProfile(null);
       setIsAdmin(false);
       return;
     }
@@ -87,16 +123,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       if (nextUser) {
-        void verifyAdmin(nextUser.uid).finally(() => setLoading(false));
+        void hydrateUser(nextUser).finally(() => setLoading(false));
       } else {
         setIsAdmin(false);
+        setProfile(null);
         setAdminCheckPending(false);
         setLoading(false);
       }
     });
 
     return () => unsubscribe();
-  }, [verifyAdmin]);
+  }, [hydrateUser]);
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<{ ok: true } | { ok: false; error: string }> => {
@@ -108,14 +145,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       try {
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-        await verifyAdmin(cred.user.uid);
+        await hydrateUser(cred.user);
         return { ok: true };
       } catch (err) {
         return { ok: false, error: translateAuthError(err) };
       }
     },
-    [verifyAdmin]
+    [hydrateUser]
   );
+
+  const signInWithGoogle = useCallback(async (): Promise<
+    { ok: true } | { ok: false; error: string }
+  > => {
+    if (!auth) {
+      return {
+        ok: false,
+        error: 'Firebase no está configurado todavía en esta aplicación.',
+      };
+    }
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await signInWithPopup(auth, provider);
+      await hydrateUser(cred.user);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: translateAuthError(err) };
+    }
+  }, [hydrateUser]);
 
   const signOut = useCallback(async () => {
     if (!auth) return;
@@ -145,19 +202,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const refreshAdminStatus = useCallback(async () => {
-    return verifyAdmin(user?.uid ?? null);
-  }, [user, verifyAdmin]);
+    return hydrateUser(user);
+  }, [user, hydrateUser]);
+
+  const updateDisplayName = useCallback(
+    async (name: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+      if (!profile) {
+        return { ok: false, error: 'No hay una sesión activa.' };
+      }
+      try {
+        const updated = await updateOwnUserDisplayName(profile, name);
+        setProfile(updated);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'No se pudo actualizar tu nombre.',
+        };
+      }
+    },
+    [profile]
+  );
 
   const value: AuthContextValue = {
     user,
+    profile,
     loading,
     isAdmin,
     adminCheckPending,
     isFirebaseConfigured,
     signIn,
+    signInWithGoogle,
     signOut,
     sendResetPassword,
     refreshAdminStatus,
+    updateDisplayName,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
