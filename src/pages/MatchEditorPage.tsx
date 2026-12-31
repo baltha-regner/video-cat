@@ -12,6 +12,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   FileText,
+  Flame,
   Info,
   Loader2,
   Plus,
@@ -23,8 +24,10 @@ import {
   X,
 } from 'lucide-react';
 import { APP_CONFIG } from '../config';
+import { HeatmapEditor } from '../components/HeatmapEditor';
 import { useAuth } from '../context/AuthContext';
 import { useMatches } from '../context/MatchContext';
+import { sanitizeHeatmap } from '../utils/heatmap';
 import {
   type AnalystNote,
   type Match,
@@ -749,6 +752,7 @@ export function MatchEditorPage() {
       },
       clips: sanitizedClips,
       analystNotes: sanitizedNotes,
+      heatmap: sanitizeHeatmap(draft.heatmap),
     };
   };
 
@@ -864,6 +868,7 @@ export function MatchEditorPage() {
             ['#sec-video', '3. Video'],
             ['#sec-clips', `4. Clips (${draft.clips.length})`],
             ['#sec-notas', `5. Notas (${draft.analystNotes.length})`],
+            ['#sec-heatmap', draft.heatmap ? '6. Mapa de Calor ✓' : '6. Mapa de Calor'],
           ].map(([href, label]) => (
             <a
               key={href}
@@ -2311,6 +2316,36 @@ export function MatchEditorPage() {
                 );
               })
             )}
+          </div>
+        </section>
+
+        {/* SECTION 6: Mapa de Calor (Opcional) */}
+        <section id="sec-heatmap" className="bp-panel scroll-mt-20 overflow-hidden rounded-xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded border border-[#1A0B0D]/15 bg-[#1A0B0D] text-[#FF7A82]">
+                <Flame className="h-3.5 w-3.5" />
+              </span>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
+                6. Mapa de Calor (Opcional)
+              </h2>
+            </div>
+            <span className="font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#2A1518]/55">
+              {draft.heatmap?.imageDataUrl || draft.heatmap?.imageUrl
+                ? 'Imagen cargada'
+                : draft.heatmap?.points?.length
+                  ? `${draft.heatmap.points.length} puntos`
+                  : 'Sin cargar'}
+            </span>
+          </div>
+
+          <div className="p-4 sm:p-5">
+            <HeatmapEditor
+              heatmap={draft.heatmap}
+              catName={APP_CONFIG.clubShort}
+              opponentName={draft.opponent.trim() || 'Rival'}
+              onChange={(next) => setDraft((prev) => ({ ...prev, heatmap: next }))}
+            />
           </div>
         </section>
       </div>

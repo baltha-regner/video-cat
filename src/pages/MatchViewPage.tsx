@@ -8,6 +8,7 @@ import {
   Compass,
   ExternalLink,
   FileText,
+  Flame,
   MapPin,
   Pencil,
   Play,
@@ -18,10 +19,19 @@ import {
 import { APP_CONFIG } from '../config';
 import { useMatches } from '../context/MatchContext';
 import { MatchStatsPanel } from '../components/MatchStatsPanel';
+import { PitchHeatmap } from '../components/PitchHeatmap';
 import { ResultBadge } from '../components/ResultBadge';
 import { VideoPlayerPanel } from '../components/VideoPlayerPanel';
-import { CLIP_CATEGORIES, type AnalystNote, type ClipCategory, type VideoClip } from '../types';
+import {
+  CLIP_CATEGORIES,
+  type AnalystNote,
+  type ClipCategory,
+  type HeatmapPointCategory,
+  type HeatmapTeamSide,
+  type VideoClip,
+} from '../types';
 import { isGoalOutcomeText } from '../utils/clipsImporter';
+import { hasHeatmapData, HEATMAP_CATEGORY_META } from '../utils/heatmap';
 import { formatMatchDate, getMatchResult, getMatchSeason } from '../utils/stats';
 import { buildYouTubeWatchUrl, formatSeconds, isPlaceholderUrl } from '../utils/video';
 
@@ -80,6 +90,8 @@ export function MatchViewPage() {
   const [clipSearch, setClipSearch] = useState<string>('');
   const [displayLimit, setDisplayLimit] = useState<number>(CLIP_PAGE_SIZE);
   const [activeClip, setActiveClip] = useState<VideoClip | null>(null);
+  const [hmTeamFilter, setHmTeamFilter] = useState<'all' | HeatmapTeamSide>('all');
+  const [hmCategoryFilter, setHmCategoryFilter] = useState<'all' | HeatmapPointCategory>('all');
   const playerContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -89,6 +101,8 @@ export function MatchViewPage() {
     setClipSearch('');
     setDisplayLimit(CLIP_PAGE_SIZE);
     setActiveClip(null);
+    setHmTeamFilter('all');
+    setHmCategoryFilter('all');
   }, [matchId]);
 
   useEffect(() => {
@@ -307,6 +321,75 @@ export function MatchViewPage() {
           </div>
 
           <MatchStatsPanel match={match} />
+
+          {/* Optional Heatmap Panel */}
+          {hasHeatmapData(match.heatmap) && (
+            <section className="bp-panel overflow-hidden rounded-lg">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded border border-[#1A0B0D]/15 bg-[#1A0B0D] text-[#FF7A82]">
+                    <Flame className="h-3.5 w-3.5" />
+                  </span>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
+                    {match.heatmap?.title || 'Mapa de Calor'}
+                  </h2>
+                </div>
+
+                {match.heatmap?.points && match.heatmap.points.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="inline-flex overflow-hidden rounded border border-[#1A0B0D]/15 bg-white">
+                      {([
+                        ['all', 'Todos'],
+                        ['cat', APP_CONFIG.clubShort],
+                        ['rival', match.opponentShort || match.opponent],
+                      ] as const).map(([val, label], idx) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => setHmTeamFilter(val)}
+                          className={`cursor-pointer px-2 py-0.5 font-mono-tech text-[10px] font-semibold transition-colors ${
+                            idx > 0 ? 'border-l border-[#1A0B0D]/12' : ''
+                          } ${
+                            hmTeamFilter === val
+                              ? 'bg-[#E11D2E] text-white'
+                              : 'text-[#2A1518]/70 hover:bg-[#F8FAFC]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <select
+                      value={hmCategoryFilter}
+                      onChange={(e) =>
+                        setHmCategoryFilter(e.target.value as 'all' | HeatmapPointCategory)
+                      }
+                      className="cursor-pointer rounded border border-[#1A0B0D]/15 bg-white px-2 py-0.5 font-mono-tech text-[10px] font-semibold text-[#1A0B0D] focus:border-[#E11D2E] focus:outline-none"
+                    >
+                      <option value="all">Todos los eventos</option>
+                      {HEATMAP_CATEGORY_META.map((cat) => (
+                        <option key={cat.key} value={cat.key}>
+                          {cat.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-4 sm:p-5">
+                <PitchHeatmap
+                  heatmap={match.heatmap}
+                  catName={APP_CONFIG.clubShort}
+                  opponentName={match.opponent}
+                  teamFilter={hmTeamFilter}
+                  categoryFilter={hmCategoryFilter}
+                  showZones
+                />
+              </div>
+            </section>
+          )}
 
           {/* Analyst Notes */}
           <section className="bp-panel overflow-hidden rounded-lg">

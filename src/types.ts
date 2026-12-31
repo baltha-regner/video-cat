@@ -84,6 +84,33 @@ export interface MatchVideo {
   label?: string;
 }
 
+export type HeatmapPointCategory =
+  | 'general'
+  | 'entry'
+  | 'shot'
+  | 'goal'
+  | 'recovery'
+  | 'turnover';
+
+export type HeatmapTeamSide = 'cat' | 'rival';
+
+export interface HeatmapPoint {
+  x: number; // 0..100 normalized pitch length (left -> right)
+  y: number; // 0..100 normalized pitch width (top -> bottom)
+  team?: HeatmapTeamSide;
+  category?: HeatmapPointCategory;
+  weight?: number; // 0.25..5 (default 1)
+}
+
+export interface MatchHeatmap {
+  title?: string; // <= 120 chars
+  imageDataUrl?: string; // <= 300000 chars, data:image/(png|jpeg|webp);base64,...
+  imageUrl?: string; // <= 500 chars, https://...
+  points?: HeatmapPoint[]; // <= 500 items
+  attackDirection?: 'right' | 'left';
+  note?: string; // <= 240 chars
+}
+
 export interface Match {
   id: string;
   teamId: TeamId;
@@ -106,6 +133,7 @@ export interface Match {
   analyst?: string;
   season?: string;
   cortestatsVersion?: string;
+  heatmap?: MatchHeatmap;
   /** Runtime metadata to distinguish bundled matches.json vs locally imported matches */
   source?: 'bundled' | 'local';
 }
@@ -157,4 +185,47 @@ export interface TeamSeasonKPIs {
   avgRivalCircleEntries: number | null;
   avgShotsOnGoal: number | null;
   totalClips: number;
+}
+
+export type UserRole = 'Entrenador' | 'Analista' | 'Jugador' | 'Staff';
+
+export const USER_ROLES: readonly UserRole[] = [
+  'Entrenador',
+  'Analista',
+  'Jugador',
+  'Staff',
+] as const;
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  email: string;
+  role: UserRole;
+  photoURL?: string;
+  provider?: 'google' | 'password';
+  canComment: boolean;
+  createdAt: number;
+}
+
+export type CommentKind = 'comentario' | 'conclusion' | 'fortaleza' | 'mejora';
+
+export interface MatchComment {
+  id: string;
+  matchId: string;
+  clipId?: string;
+  clipTitle?: string;
+  clipQuarter?: QuarterLabel;
+  clipClock?: string;
+  clipTimestampSeconds?: number;
+  authorUid: string;
+  authorName: string;
+  authorRole: UserRole;
+  authorPhotoURL?: string;
+  kind: CommentKind;
+  body: string;
+  replyToId?: string;
+  replyToAuthor?: string;
+  replyToExcerpt?: string;
+  createdAt: number;
+  updatedAt?: number;
 }

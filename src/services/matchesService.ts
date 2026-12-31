@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import type { Match, QuarterLabel, TeamMatchStats, VideoClip } from '../types';
+import { sanitizeHeatmap } from '../utils/heatmap';
 import { sortMatchesByDateDesc } from '../utils/stats';
 
 const MATCHES_COLLECTION = 'matches';
@@ -233,6 +234,10 @@ export function serializeMatchForFirestore(match: Match): Record<string, unknown
   }
   if (typeof match.cortestatsVersion === 'string' && match.cortestatsVersion.trim()) {
     payload.cortestatsVersion = clampStr(match.cortestatsVersion, 20);
+  }
+  const heatmap = sanitizeHeatmap(match.heatmap);
+  if (heatmap) {
+    payload.heatmap = heatmap;
   }
 
   return stripUndefined(payload);

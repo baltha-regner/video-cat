@@ -10,6 +10,7 @@ import {
   type VenueType,
   type VideoClip,
 } from '../types';
+import { sanitizeHeatmap } from './heatmap';
 
 const VALID_TEAM_IDS = new Set<string>(APP_CONFIG.teams.map((t) => t.id));
 const VALID_CATEGORIES = new Set<string>(CLIP_CATEGORIES);
@@ -244,6 +245,7 @@ function normalizeSingleMatch(
       return undefined;
     })(),
     cortestatsVersion: asString(raw.cortestatsVersion) || '2.4',
+    heatmap: sanitizeHeatmap(raw.heatmap),
     source: 'local',
   };
 }
