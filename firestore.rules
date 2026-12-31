@@ -19,10 +19,7 @@ rules_version = '2';
 //   - venueType: string (required, enum: 'Local' | 'Visitante' | 'Neutral')
 //   - venue: string (optional, 0..120 chars)
 //   - score: map (required, exact keys: cat, rival; ints 0..99)
-//   - quarters: list (required, max 6 items)
-//       Note: Firestore Rules CEL does not support loops; per-element schema
-//       validation is enforced client-side to avoid unrolled indexing and
-//       expression-limit risk.
+//   - quarters: list (required, max 6 items; element schema enforced client-side)
 //   - stats: map (required, exact keys: cat, rival; each a TeamMatchStats map)
 //       - circleEntries: int (required, 0..300)
 //       - shotsOnGoal: int (required, 0..200)
@@ -79,208 +76,137 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ===============================================================
-    // Auth & RBAC Helper Functions
+    // Auth & RBAC Helper
     // ===============================================================
 
-    function isAuthenticated() {
-      return request.auth != null;
-    }
-
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
     function isAdmin() {
-      return isAuthenticated() &&
+      return request.auth != null &&
              exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     // ===============================================================
-    // Generic Validation Helper Functions
+    // Domain Validators (Lean CEL — uses `let` bindings, `map.get()`,
+    // combined regexes, and no redundant hasAll/wrapper/diff calls)
     // ===============================================================
 
-    function areImmutableFieldsUnchanged(fields) {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
-    }
-
-    function isIntInRange(val, minVal, maxVal) {
-      return val is int && val >= minVal && val <= maxVal;
-    }
-
-    function isStr(val, minLen, maxLen) {
-      return val is string && val.size() >= minLen && val.size() <= maxLen;
-    }
-
-    function isOptStr(data, field, minLen, maxLen) {
-      return !(field in data) || isStr(data[field], minLen, maxLen);
-    }
-
-    // Allow empty string or http(s):// URL capped at maxLen (blocks javascript:/data: URIs)
-    function isOptUrl(data, field, maxLen) {
-      return !(field in data) ||
-             (data[field] is string &&
-              data[field].size() <= maxLen &&
-              (data[field] == '' || data[field].matches('^https?://.*')));
-    }
-
-    // Matches src/utils/video.ts: allow '', http(s):// URL, or bare YouTube video/playlist ID
-    function isOptYouTubeRef(data, field, maxLen) {
-      return !(field in data) ||
-             (data[field] is string &&
-              data[field].size() <= maxLen &&
-              (data[field] == '' ||
-               data[field].matches('^https?://.*') ||
-               data[field].matches('^[a-zA-Z0-9_-]{6,80}$')));
-    }
-
-    // Validates ISO YYYY-MM-DD format ONLY (not calendar rules such as Feb 31)
-    function isValidIsoDate(dateStr) {
-      return dateStr is string &&
-             dateStr.size() == 10 &&
-             dateStr.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
-    }
-
-    // Validates 4-digit season year string (2000..2099)
-    function isValidSeason(s) {
-      return s is string &&
-             s.size() == 4 &&
-             s.matches('^20[0-9]{2}$');
-    }
-
-    function isValidTeamId(teamId) {
-      return isStr(teamId, 2, 64) &&
-             teamId.matches('^[a-z0-9][a-z0-9-]*[a-z0-9]$');
-    }
-
-    // ===============================================================
-    // Domain Validators (Lean CEL to stay well below 1,000-expr limit)
-    // ===============================================================
-
-    function isValidTeam(data, teamId) {
-      return data.keys().hasAll([
-               'id', 'code', 'name', 'shortName', 'division', 'branch', 'tournamentDefault'
-             ]) &&
-             data.keys().hasOnly([
+    function isValidTeam(d, teamId) {
+      let cd = d.code;
+      let nm = d.name;
+      let sn = d.shortName;
+      let dv = d.division;
+      let td = d.tournamentDefault;
+      let co = d.get('coach', '');
+      let ord = d.get('order', 0);
+      return d.keys().hasOnly([
                'id', 'code', 'name', 'shortName', 'division', 'branch', 'tournamentDefault',
                'coach', 'order'
              ]) &&
-             data.id == teamId &&
-             isValidTeamId(data.id) &&
-             isStr(data.code, 1, 16) &&
-             isStr(data.name, 1, 80) &&
-             isStr(data.shortName, 1, 40) &&
-             isStr(data.division, 0, 100) &&
-             data.branch in ['Damas', 'Caballeros', 'Formativas', 'Mixto'] &&
-             isStr(data.tournamentDefault, 0, 120) &&
-             isOptStr(data, 'coach', 0, 100) &&
-             (!('order' in data) || isIntInRange(data.order, 0, 999));
+             d.id == teamId &&
+             teamId.size() <= 64 &&
+             teamId.matches('^[a-z0-9][a-z0-9-]*[a-z0-9]$') &&
+             cd is string && cd.size() > 0 && cd.size() <= 16 &&
+             nm is string && nm.size() > 0 && nm.size() <= 80 &&
+             sn is string && sn.size() > 0 && sn.size() <= 40 &&
+             dv is string && dv.size() <= 100 &&
+             d.branch in ['Damas', 'Caballeros', 'Formativas', 'Mixto'] &&
+             td is string && td.size() <= 120 &&
+             co is string && co.size() <= 100 &&
+             ord is int && ord >= 0 && ord <= 999;
     }
 
-    function isValidScore(score) {
-      return score is map &&
-             score.size() == 2 &&
-             'cat' in score &&
-             'rival' in score &&
-             isIntInRange(score.cat, 0, 99) &&
-             isIntInRange(score.rival, 0, 99);
+    function isValidCards(c) {
+      let g = c.green;
+      let y = c.yellow;
+      let r = c.red;
+      return c is map && c.size() == 3 &&
+             g is int && g >= 0 && g <= 20 &&
+             y is int && y >= 0 && y <= 20 &&
+             r is int && r >= 0 && r <= 20;
     }
 
-    function isValidPenaltyCorners(pc) {
-      return pc is map &&
-             pc.size() == 2 &&
-             'converted' in pc &&
-             'total' in pc &&
-             isIntInRange(pc.converted, 0, 99) &&
-             isIntInRange(pc.total, 0, 99) &&
-             pc.converted <= pc.total;
-    }
-
-    function isValidCards(cards) {
-      return cards is map &&
-             cards.size() == 3 &&
-             'green' in cards &&
-             'yellow' in cards &&
-             'red' in cards &&
-             isIntInRange(cards.green, 0, 20) &&
-             isIntInRange(cards.yellow, 0, 20) &&
-             isIntInRange(cards.red, 0, 20);
-    }
-
-    function isValidTeamMatchStats(s) {
+    function isValidTeamStats(s) {
+      let ce = s.circleEntries;
+      let so = s.shotsOnGoal;
+      let pc = s.penaltyCorners;
+      let pcc = pc.converted;
+      let pct = pc.total;
+      let pp = s.get('possessionPct', 0);
+      let rec = s.get('recoveries', 0);
       return s is map &&
-             s.keys().hasAll(['circleEntries', 'shotsOnGoal', 'penaltyCorners']) &&
              s.keys().hasOnly([
                'circleEntries', 'shotsOnGoal', 'penaltyCorners',
                'possessionPct', 'recoveries', 'cards'
              ]) &&
-             isIntInRange(s.circleEntries, 0, 300) &&
-             isIntInRange(s.shotsOnGoal, 0, 200) &&
-             isValidPenaltyCorners(s.penaltyCorners) &&
-             (!('possessionPct' in s) || (s.possessionPct is number && s.possessionPct >= 0 && s.possessionPct <= 100)) &&
-             (!('recoveries' in s) || isIntInRange(s.recoveries, 0, 500)) &&
+             ce is int && ce >= 0 && ce <= 300 &&
+             so is int && so >= 0 && so <= 200 &&
+             pc is map && pc.size() == 2 &&
+             pcc is int && pct is int && pcc >= 0 && pcc <= pct && pct <= 99 &&
+             pp is number && pp >= 0 && pp <= 100 &&
+             rec is int && rec >= 0 && rec <= 500 &&
              (!('cards' in s) || isValidCards(s.cards));
     }
 
-    function isValidStats(stats) {
-      return stats is map &&
-             stats.size() == 2 &&
-             'cat' in stats &&
-             'rival' in stats &&
-             isValidTeamMatchStats(stats.cat) &&
-             isValidTeamMatchStats(stats.rival);
+    function isValidVideo(v) {
+      let yt = v.get('youtubeUrl', '');
+      let pl = v.get('youtubePlaylistUrl', '');
+      let dr = v.get('driveFolderUrl', '');
+      let lb = v.get('label', '');
+      return v is map &&
+             v.keys().hasOnly(['youtubeUrl', 'youtubePlaylistUrl', 'driveFolderUrl', 'label']) &&
+             yt is string && yt.size() <= 500 && yt.matches('^(|https?://.*|[a-zA-Z0-9_-]{6,80})$') &&
+             pl is string && pl.size() <= 500 && pl.matches('^(|https?://.*|[a-zA-Z0-9_-]{6,80})$') &&
+             dr is string && dr.size() <= 500 && dr.matches('^(|https?://.*)$') &&
+             lb is string && lb.size() <= 160;
     }
 
-    function isValidVideo(video) {
-      return video is map &&
-             video.keys().hasOnly([
-               'youtubeUrl', 'youtubePlaylistUrl', 'driveFolderUrl', 'label'
-             ]) &&
-             isOptYouTubeRef(video, 'youtubeUrl', 500) &&
-             isOptYouTubeRef(video, 'youtubePlaylistUrl', 500) &&
-             isOptUrl(video, 'driveFolderUrl', 500) &&
-             isOptStr(video, 'label', 0, 160);
-    }
-
-    function isValidMatch(data, matchId) {
-      return data.keys().hasAll([
-               'id', 'teamId', 'date', 'tournament', 'round', 'opponent',
-               'venueType', 'score', 'quarters', 'stats', 'video', 'clips', 'analystNotes'
-             ]) &&
-             data.keys().hasOnly([
+    function isValidMatch(d, matchId) {
+      let tr = d.tournament;
+      let rd = d.round;
+      let op = d.opponent;
+      let os = d.get('opponentShort', '');
+      let vn = d.get('venue', '');
+      let an = d.get('analyst', '');
+      let sn = d.get('season', '2000');
+      let cv = d.get('cortestatsVersion', '');
+      let sc = d.score;
+      return d.keys().hasOnly([
                'id', 'teamId', 'date', 'tournament', 'round', 'opponent',
                'venueType', 'score', 'quarters', 'stats', 'video', 'clips', 'analystNotes',
                'opponentShort', 'venue', 'analyst', 'season', 'cortestatsVersion'
              ]) &&
-             isStr(data.id, 1, 120) &&
-             data.id == matchId &&
-             isValidTeamId(data.teamId) &&
-             isValidIsoDate(data.date) &&
-             isStr(data.tournament, 1, 120) &&
-             isStr(data.round, 1, 120) &&
-             isStr(data.opponent, 1, 120) &&
-             data.venueType in ['Local', 'Visitante', 'Neutral'] &&
-             isOptStr(data, 'opponentShort', 0, 12) &&
-             isOptStr(data, 'venue', 0, 120) &&
-             isOptStr(data, 'analyst', 0, 120) &&
-             (!('season' in data) || isValidSeason(data.season)) &&
-             isOptStr(data, 'cortestatsVersion', 0, 20) &&
-             isValidScore(data.score) &&
-             data.quarters is list && data.quarters.size() <= 6 &&
-             isValidStats(data.stats) &&
-             isValidVideo(data.video) &&
-             data.clips is list && data.clips.size() <= 200 &&
-             data.analystNotes is list && data.analystNotes.size() <= 30;
+             // Path segment matchId is guaranteed non-empty string by Firestore
+             d.id == matchId && matchId.size() <= 120 &&
+             d.teamId is string && d.teamId.size() <= 64 &&
+             d.teamId.matches('^[a-z0-9][a-z0-9-]*[a-z0-9]$') &&
+             d.date is string &&
+             d.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$') &&
+             tr is string && tr.size() > 0 && tr.size() <= 120 &&
+             rd is string && rd.size() > 0 && rd.size() <= 120 &&
+             op is string && op.size() > 0 && op.size() <= 120 &&
+             d.venueType in ['Local', 'Visitante', 'Neutral'] &&
+             os is string && os.size() <= 12 &&
+             vn is string && vn.size() <= 120 &&
+             an is string && an.size() <= 120 &&
+             sn is string && sn.matches('^20[0-9]{2}$') &&
+             cv is string && cv.size() <= 20 &&
+             sc is map && sc.size() == 2 &&
+             sc.cat is int && sc.cat >= 0 && sc.cat <= 99 &&
+             sc.rival is int && sc.rival >= 0 && sc.rival <= 99 &&
+             d.quarters is list && d.quarters.size() <= 6 &&
+             d.stats is map && d.stats.size() == 2 &&
+             isValidTeamStats(d.stats.cat) &&
+             isValidTeamStats(d.stats.rival) &&
+             isValidVideo(d.video) &&
+             d.clips is list && d.clips.size() <= 200 &&
+             d.analystNotes is list && d.analystNotes.size() <= 30;
     }
 
-    function isValidPortalSettings(data) {
-      return data.size() == 2 &&
-             'seasons' in data &&
-             'defaultSeason' in data &&
-             data.seasons is list &&
-             data.seasons.size() >= 1 &&
-             data.seasons.size() <= 20 &&
-             isValidSeason(data.defaultSeason) &&
-             data.defaultSeason in data.seasons;
+    function isValidPortalSettings(d) {
+      let se = d.seasons;
+      let ds = d.defaultSeason;
+      return d.size() == 2 &&
+             se is list && se.size() >= 1 && se.size() <= 20 &&
+             ds is string && ds.matches('^20[0-9]{2}$') && ds in se;
     }
 
     // ===============================================================
@@ -290,22 +216,20 @@ service cloud.firestore {
     // Public match catalog for coaches and players; writes restricted to admins
     match /matches/{matchId} {
       allow read: if true;
-      allow create: if isAdmin() &&
-                       isValidMatch(request.resource.data, matchId);
+      allow create: if isAdmin() && isValidMatch(request.resource.data, matchId);
       allow update: if isAdmin() &&
-                       isValidMatch(request.resource.data, matchId) &&
-                       areImmutableFieldsUnchanged(['id']);
+                       request.resource.data.id == resource.data.id &&
+                       isValidMatch(request.resource.data, matchId);
       allow delete: if isAdmin();
     }
 
     // Public team catalog for coaches and players; writes restricted to admins
     match /teams/{teamId} {
       allow read: if true;
-      allow create: if isAdmin() &&
-                       isValidTeam(request.resource.data, teamId);
+      allow create: if isAdmin() && isValidTeam(request.resource.data, teamId);
       allow update: if isAdmin() &&
-                       isValidTeam(request.resource.data, teamId) &&
-                       areImmutableFieldsUnchanged(['id']);
+                       request.resource.data.id == resource.data.id &&
+                       isValidTeam(request.resource.data, teamId);
       allow delete: if isAdmin();
     }
 
@@ -320,7 +244,7 @@ service cloud.firestore {
 
     // Admin allowlist managed strictly via Firebase Console / Admin SDK
     match /admins/{uid} {
-      allow get: if isOwner(uid);
+      allow get: if request.auth != null && request.auth.uid == uid;
       allow list, write: if false;
     }
 
