@@ -33,6 +33,11 @@ import {
   type VenueType,
   type VideoClip,
 } from '../types';
+import {
+  normalizeExternalUrl,
+  serializeMatchForFirestore,
+  translateFirestoreError,
+} from '../services/matchesService';
 import { formatPercent, getMatchSeason } from '../utils/stats';
 import { formatSeconds, isPlaceholderUrl, parseYouTubeUrl } from '../utils/video';
 
@@ -181,6 +186,7 @@ export function MatchEditorPage() {
   });
 
   const [error, setError] = useState<string | null>(null);
+  const [debugInfo, setDebugInfo] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const hasSO = draft.quarters.some((q) => q.quarter === 'SO');
@@ -392,14 +398,63 @@ export function MatchEditorPage() {
 
   const buildSanitizedMatch = (): Match | null => {
     setError(null);
+    setDebugInfo(null);
     const opponent = draft.opponent.trim();
     if (!opponent) {
       setError('Completá el nombre del rival antes de guardar.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return null;
     }
-    if (!draft.date.trim()) {
-      setError('Seleccioná la fecha del partido antes de guardar.');
+    if (!/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(draft.date.trim())) {
+      setError('Seleccioná una fecha válida (formato AAAA-MM-DD) antes de guardar.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return null;
+    }
+    if (
+      draft.stats.cat.possessionPct !== undefined &&
+      (draft.stats.cat.possessionPct < 0 || draft.stats.cat.possessionPct > 100)
+    ) {
+      setError(`La posesión de ${APP_CONFIG.clubShort} debe estar entre 0 y 100%.`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return null;
+    }
+    if (
+      draft.stats.rival.possessionPct !== undefined &&
+      (draft.stats.rival.possessionPct < 0 || draft.stats.rival.possessionPct > 100)
+    ) {
+      setError('La posesión del rival debe estar entre 0 y 100%.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return null;
+    }
+    const ytUrl = normalizeExternalUrl(draft.video.youtubeUrl);
+    if (
+      ytUrl &&
+      !/^https?:\/\//i.test(ytUrl) &&
+      !/^[a-zA-Z0-9_-]{6,80}$/.test(ytUrl)
+    ) {
+      setError(
+        'La URL de YouTube no es válida. Pegá un enlace completo (https://...) o el ID del video.'
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return null;
+    }
+    const ytPlaylistUrl = normalizeExternalUrl(draft.video.youtubePlaylistUrl);
+    if (
+      ytPlaylistUrl &&
+      !/^https?:\/\//i.test(ytPlaylistUrl) &&
+      !/^[a-zA-Z0-9_-]{6,80}$/.test(ytPlaylistUrl)
+    ) {
+      setError(
+        'La URL de la playlist de YouTube no es válida. Pegá un enlace completo (https://...) o el ID de la playlist.'
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return null;
+    }
+    const driveUrl = normalizeExternalUrl(draft.video.driveFolderUrl);
+    if (driveUrl && !/^https?:\/\//i.test(driveUrl)) {
+      setError(
+        'La URL de Google Drive debe empezar con https:// (ej. https://drive.google.com/drive/folders/...).'
+      );
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return null;
     }
@@ -454,9 +509,9 @@ export function MatchEditorPage() {
           ? draft.season
           : draft.date.slice(0, 4),
       video: {
-        youtubeUrl: draft.video.youtubeUrl?.trim() || undefined,
-        youtubePlaylistUrl: draft.video.youtubePlaylistUrl?.trim() || undefined,
-        driveFolderUrl: draft.video.driveFolderUrl?.trim() || undefined,
+        youtubeUrl: ytUrl,
+        youtubePlaylistUrl: ytPlaylistUrl,
+        driveFolderUrl: driveUrl,
         label: draft.video.label?.trim() || undefined,
       },
       clips: sanitizedClips,
@@ -478,6 +533,7 @@ export function MatchEditorPage() {
 
     setSaving(true);
     setError(null);
+    setDebugInfo(null);
     try {
       await saveMatch(clean);
       navigate('/admin', {
@@ -488,10 +544,22 @@ export function MatchEditorPage() {
         },
       });
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? `No se pudo guardar en Firebase: ${err.message}`
-          : 'No se pudo guardar el partido en Firebase.'
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : 'unknown';
+      const rawMessage = err instanceof Error ? err.message : String(err);
+      setError(translateFirestoreError(err));
+      setDebugInfo(
+        JSON.stringify(
+          {
+            code,
+            message: rawMessage,
+            payload: serializeMatchForFirestore(clean),
+          },
+          null,
+          2
+        )
       );
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
@@ -590,9 +658,21 @@ export function MatchEditorPage() {
       )}
 
       {error && (
-        <div className="mt-4 flex items-start gap-2 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 p-3.5 text-xs font-medium text-[#B91C1C]">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{error}</span>
+        <div className="mt-4 space-y-2 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 p-3.5 text-xs font-medium text-[#B91C1C]">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          {debugInfo && (
+            <details className="border-t border-[#EF4444]/25 pt-2 text-[11px] font-normal">
+              <summary className="cursor-pointer font-bold uppercase tracking-wider select-none">
+                Ver detalle técnico
+              </summary>
+              <pre className="mt-2 max-h-56 overflow-auto rounded border border-[#1A0B0D]/20 bg-white p-2.5 font-mono-tech text-[10px] leading-snug text-[#1A0B0D]">
+                {debugInfo}
+              </pre>
+            </details>
+          )}
         </div>
       )}
 
