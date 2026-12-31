@@ -32,6 +32,10 @@ const CATEGORY_BADGE_STYLES: Record<string, string> = {
   Ingresos: 'border-[#1A0B0D]/20 bg-[#1A0B0D]/8 text-[#1A0B0D]',
   Salidas: 'border-indigo-500/30 bg-indigo-500/10 text-indigo-800',
   Defensa: 'border-[#EF4444]/35 bg-[#EF4444]/10 text-[#B91C1C]',
+  Recuperación: 'border-emerald-600/35 bg-emerald-500/12 text-emerald-800',
+  Pérdida: 'border-amber-600/35 bg-amber-500/12 text-amber-900',
+  'Falta en 25': 'border-sky-600/35 bg-sky-500/12 text-sky-900',
+  Tarjeta: 'border-yellow-600/45 bg-yellow-400/20 text-yellow-950',
 };
 
 const DEFAULT_CATEGORY_BADGE =

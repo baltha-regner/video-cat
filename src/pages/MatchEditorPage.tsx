@@ -41,7 +41,9 @@ import {
   MAX_IMPORT_CLIPS,
   parseClipsFile,
   reparseExcelSheet,
+  reparseTabularClips,
   shiftClipsTimestamps,
+  type ClipColumnMapping,
   type ParsedClipImport,
 } from '../utils/clipsImporter';
 import { formatPercent, getMatchSeason } from '../utils/stats';
@@ -174,6 +176,7 @@ export function MatchEditorPage() {
   const [isDraggingClips, setIsDraggingClips] = useState<boolean>(false);
   const [bulkShiftSeconds, setBulkShiftSeconds] = useState<number>(0);
   const [confirmClearClips, setConfirmClearClips] = useState<boolean>(false);
+  const [showColumnMapper, setShowColumnMapper] = useState<boolean>(false);
 
   const [error, setError] = useState<string | null>(null);
   const [debugInfo, setDebugInfo] = useState<string | null>(null);
@@ -328,8 +331,12 @@ export function MatchEditorPage() {
     setClipImportError(null);
     setClipFeedback(null);
     try {
-      const parsed = await parseClipsFile(file);
+      const parsed = await parseClipsFile(file, {
+        ownTeamLabel: APP_CONFIG.clubShort,
+        rivalTeamLabel: draft.opponent.trim() || 'Rival',
+      });
       initStagedImport(parsed);
+      setShowColumnMapper(false);
     } catch (err) {
       setClipImportError(
         err instanceof Error ? err.message : 'No se pudo leer el archivo de clips.'
@@ -360,18 +367,36 @@ export function MatchEditorPage() {
     setImportingClips(true);
     setClipImportError(null);
     try {
-      const reparsed = await reparseExcelSheet(
-        stagedImport.workbookBuffer,
-        stagedImport.fileName,
-        sheetName
-      );
+      const reparsed = await reparseExcelSheet(stagedImport.workbookBuffer, stagedImport.fileName, {
+        sheetName,
+        ownTeamLabel: APP_CONFIG.clubShort,
+        rivalTeamLabel: draft.opponent.trim() || 'Rival',
+      });
       initStagedImport(reparsed);
+      setShowColumnMapper(false);
     } catch (err) {
       setClipImportError(
         err instanceof Error ? err.message : 'No se pudo leer la hoja seleccionada.'
       );
     } finally {
       setImportingClips(false);
+    }
+  };
+
+  const handleChangeColumnMapping = (key: keyof ClipColumnMapping, value: string) => {
+    if (!stagedImport?.columnMapping) return;
+    try {
+      const nextMapping: ClipColumnMapping = {
+        ...stagedImport.columnMapping,
+        [key]: value,
+      };
+      const reparsed = reparseTabularClips(stagedImport, nextMapping);
+      initStagedImport(reparsed);
+      setShowColumnMapper(true);
+    } catch (err) {
+      setClipImportError(
+        err instanceof Error ? err.message : 'No se pudo reinterpretar el archivo con esa columna.'
+      );
     }
   };
 
@@ -1650,6 +1675,71 @@ export function MatchEditorPage() {
                   </div>
                 )}
 
+                {/* Detected Column Mapping Bar + Live Override */}
+                {stagedImport.columns && stagedImport.columnMapping && (
+                  <div className="space-y-2.5 rounded-lg border border-[#1A0B0D]/12 bg-[#F8FAFC] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono-tech text-[10px]">
+                        <span className="font-semibold uppercase tracking-wider text-[#2A1518]/65">
+                          Columnas:
+                        </span>
+                        <span className="rounded border border-[#22C55E]/40 bg-[#22C55E]/12 px-1.5 py-0.5 font-semibold text-[#15803D]">
+                          Video: {stagedImport.columnMapping.videoTime || '—'}
+                        </span>
+                        <span className="rounded border border-[#1A0B0D]/15 bg-white px-1.5 py-0.5 font-semibold text-[#1A0B0D]">
+                          Reloj: {stagedImport.columnMapping.matchClock || '—'}
+                        </span>
+                        <span className="rounded border border-[#1A0B0D]/15 bg-white px-1.5 py-0.5 font-semibold text-[#1A0B0D]">
+                          Cat.: {stagedImport.columnMapping.category || '—'}
+                        </span>
+                        <span className="rounded border border-[#1A0B0D]/15 bg-white px-1.5 py-0.5 font-semibold text-[#1A0B0D]">
+                          Equipo: {stagedImport.columnMapping.team || '—'}
+                        </span>
+                        <span className="rounded border border-[#1A0B0D]/15 bg-white px-1.5 py-0.5 font-semibold text-[#1A0B0D]">
+                          Cuarto: {stagedImport.columnMapping.quarter || '—'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowColumnMapper((prev) => !prev)}
+                        className="text-[11px] font-bold text-[#B91C1C] hover:underline cursor-pointer"
+                      >
+                        {showColumnMapper ? 'Ocultar ajuste' : 'Ajustar columnas'}
+                      </button>
+                    </div>
+
+                    {showColumnMapper && (
+                      <div className="grid grid-cols-1 gap-2 border-t border-[#1A0B0D]/10 pt-2.5 sm:grid-cols-2 lg:grid-cols-5">
+                        {(
+                          [
+                            ['videoTime', 'Tiempo video (?t=)'],
+                            ['matchClock', 'Reloj del partido'],
+                            ['category', 'Categoría'],
+                            ['team', 'Equipo'],
+                            ['quarter', 'Cuarto / Periodo'],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <div key={key}>
+                            <label className={LABEL_CLS}>{label}</label>
+                            <select
+                              value={stagedImport.columnMapping?.[key] ?? ''}
+                              onChange={(e) => handleChangeColumnMapping(key, e.target.value)}
+                              className="w-full rounded-md border border-[#1A0B0D]/20 bg-white px-2 py-1.5 text-xs text-[#1A0B0D] focus:border-[#B91C1C] focus:outline-none"
+                            >
+                              <option value="">(Sin asignar)</option>
+                              {stagedImport.columns?.map((col) => (
+                                <option key={col} value={col}>
+                                  {col}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Team Filters */}
                 {stagedImport.teams.length > 1 && (
                   <div>
@@ -1799,8 +1889,8 @@ export function MatchEditorPage() {
                           <span className="min-w-0 flex-1 truncate font-semibold text-[#1A0B0D]">
                             {clip.title}
                           </span>
-                          <span className="font-mono-tech text-[10px] text-[#2A1518]/50">
-                            ?t={clip.timestampSeconds}s
+                          <span className="shrink-0 font-mono-tech text-[10px] font-semibold text-[#15803D]">
+                            Video {formatSeconds(clip.timestampSeconds)} (?t={clip.timestampSeconds}s)
                           </span>
                         </div>
                       ))}
@@ -1931,10 +2021,11 @@ export function MatchEditorPage() {
                       <thead>
                         <tr className="border-b border-[#1A0B0D]/10 bg-[#F8FAFC] font-mono-tech text-[10px] uppercase text-[#2A1518]/65">
                           <th className="px-2.5 py-1.5">Cuarto</th>
-                          <th className="px-2.5 py-1.5">Reloj / ?t=</th>
+                          <th className="px-2.5 py-1.5">Reloj</th>
+                          <th className="px-2.5 py-1.5">Video (?t=)</th>
                           <th className="px-2.5 py-1.5">Equipo</th>
                           <th className="px-2.5 py-1.5">Categoría</th>
-                          <th className="px-2.5 py-1.5">Título</th>
+                          <th className="px-2.5 py-1.5">Título / Detalle</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#1A0B0D]/8">
@@ -1944,8 +2035,13 @@ export function MatchEditorPage() {
                               {clip.quarter}
                             </td>
                             <td className="px-2.5 py-1.5 font-mono-tech text-[11px] text-[#2A1518]/75">
-                              {clip.matchClock}{' '}
-                              <span className="text-[#2A1518]/45">(?t={clip.timestampSeconds}s)</span>
+                              {clip.matchClock}
+                            </td>
+                            <td className="px-2.5 py-1.5 font-mono-tech text-[11px] font-semibold text-[#15803D]">
+                              {formatSeconds(clip.timestampSeconds)}{' '}
+                              <span className="font-normal text-[#2A1518]/45">
+                                (?t={clip.timestampSeconds}s)
+                              </span>
                             </td>
                             <td className="px-2.5 py-1.5 text-[11px] text-[#2A1518]/75">
                               {clip.team || '—'}
@@ -1955,6 +2051,7 @@ export function MatchEditorPage() {
                             </td>
                             <td className="max-w-xs truncate px-2.5 py-1.5 text-[11px] font-medium text-[#1A0B0D]">
                               {clip.title}
+                              {clip.note ? ` · ${clip.note}` : ''}
                             </td>
                           </tr>
                         ))}
