@@ -34,7 +34,7 @@ rules_version = '2';
 //       - youtubePlaylistUrl: string (optional, '' or http(s):// URL <= 500 or bare ID)
 //       - driveFolderUrl: string (optional, '' or http(s):// URL <= 500)
 //       - label: string (optional, 0..160 chars)
-//   - clips: list (required, max 200 items; element schema enforced client-side)
+//   - clips: list (required, max 1000 items; element schema enforced client-side)
 //   - analystNotes: list (required, max 30 items; element schema enforced client-side)
 //   - analyst: string (optional, 0..120 chars)
 //   - season: string (optional, 4-digit year matching ^20[0-9]{2}$ — VideoCAT writes
@@ -197,7 +197,7 @@ service cloud.firestore {
              isValidTeamStats(d.stats.cat) &&
              isValidTeamStats(d.stats.rival) &&
              isValidVideo(d.video) &&
-             d.clips is list && d.clips.size() <= 200 &&
+             d.clips is list && d.clips.size() <= 1000 &&
              d.analystNotes is list && d.analystNotes.size() <= 30;
     }
 

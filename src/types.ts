@@ -6,12 +6,7 @@ export type VenueType = 'Local' | 'Visitante' | 'Neutral';
 
 export type QuarterLabel = 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'SO';
 
-export type ClipCategory =
-  | 'Goles'
-  | 'Córner Corto'
-  | 'Ingresos'
-  | 'Salidas'
-  | 'Defensa';
+export type ClipCategory = string;
 
 export const CLIP_CATEGORIES: readonly ClipCategory[] = [
   'Goles',
@@ -65,6 +60,8 @@ export interface VideoClip {
   youtubeUrl?: string;
   /** Optional direct Google Drive clip URL */
   driveUrl?: string;
+  /** Optional team label from tagging software (e.g. "CAT" / "Rival") */
+  team?: string;
   outcome?: string;
   players?: string[];
   note?: string;

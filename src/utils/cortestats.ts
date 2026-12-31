@@ -39,8 +39,10 @@ function asString(value: unknown, fallback = ''): string {
 }
 
 function normalizeCategory(raw: unknown): ClipCategory {
-  const s = asString(raw).toLowerCase();
-  if (VALID_CATEGORIES.has(asString(raw))) return asString(raw) as ClipCategory;
+  const clean = asString(raw);
+  if (!clean) return 'Ingresos';
+  if (VALID_CATEGORIES.has(clean)) return clean;
+  const s = clean.toLowerCase();
   if (s.includes('gol')) return 'Goles';
   if (s.includes('corto') || s.includes('corner') || s === 'cc' || s === 'pc') {
     return 'Córner Corto';
@@ -50,7 +52,7 @@ function normalizeCategory(raw: unknown): ClipCategory {
   }
   if (s.includes('salida') || s.includes('outlet')) return 'Salidas';
   if (s.includes('defen') || s.includes('bloque') || s.includes('presion')) return 'Defensa';
-  return 'Ingresos';
+  return clean.slice(0, 60);
 }
 
 function normalizeQuarter(raw: unknown): QuarterLabel {
@@ -144,6 +146,7 @@ function normalizeSingleMatch(
     timestampSeconds: asNumber(c.timestampSeconds ?? c.timestamp ?? c.segundos, 0),
     youtubeUrl: asString(c.youtubeUrl) || undefined,
     driveUrl: asString(c.driveUrl) || undefined,
+    team: asString(c.team ?? c.equipo) || undefined,
     outcome: asString(c.outcome ?? c.resultado) || undefined,
     players: Array.isArray(c.players)
       ? c.players.map((p) => String(p)).filter(Boolean)

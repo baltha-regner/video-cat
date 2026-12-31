@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
   BarChart3,
   CheckCircle2,
   Clapperboard,
+  Clock,
   Compass,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   Info,
   Loader2,
@@ -18,17 +18,16 @@ import {
   Save,
   ShieldAlert,
   Trash2,
+  Upload,
   Video,
+  X,
 } from 'lucide-react';
 import { APP_CONFIG } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { useMatches } from '../context/MatchContext';
 import {
-  CLIP_CATEGORIES,
   type AnalystNote,
-  type ClipCategory,
   type Match,
-  type QuarterLabel,
   type TeamId,
   type VenueType,
   type VideoClip,
@@ -38,21 +37,15 @@ import {
   serializeMatchForFirestore,
   translateFirestoreError,
 } from '../services/matchesService';
+import {
+  MAX_IMPORT_CLIPS,
+  parseClipsFile,
+  reparseExcelSheet,
+  shiftClipsTimestamps,
+  type ParsedClipImport,
+} from '../utils/clipsImporter';
 import { formatPercent, getMatchSeason } from '../utils/stats';
 import { formatSeconds, isPlaceholderUrl, parseYouTubeUrl } from '../utils/video';
-
-const QUARTERS_ORDER: QuarterLabel[] = ['Q1', 'Q2', 'Q3', 'Q4', 'SO'];
-
-function parseTimestampInput(value: string): number {
-  const trimmed = value.trim();
-  if (!trimmed) return 0;
-  if (/^\d+$/.test(trimmed)) return Math.max(0, parseInt(trimmed, 10));
-  const parts = trimmed.split(':').map((p) => parseInt(p, 10));
-  if (parts.some((n) => Number.isNaN(n) || n < 0)) return 0;
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return 0;
-}
 
 function createEmptyMatch(
   defaultTeamId: TeamId | undefined,
@@ -167,23 +160,20 @@ export function MatchEditorPage() {
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [availableSeasons, draft.season, draft.date]);
 
-  // Track raw timestamp strings per clip id so typing "08:42" feels natural
-  const [timestampTexts, setTimestampTexts] = useState<Record<string, string>>(() => {
-    const initial: Record<string, string> = {};
-    for (const c of draft.clips) {
-      initial[c.id] = formatSeconds(c.timestampSeconds);
-    }
-    return initial;
-  });
-
-  // Track raw comma-separated players strings per clip id
-  const [playersTexts, setPlayersTexts] = useState<Record<string, string>>(() => {
-    const initial: Record<string, string> = {};
-    for (const c of draft.clips) {
-      initial[c.id] = (c.players ?? []).join(', ');
-    }
-    return initial;
-  });
+  // Automatic clip importer states
+  const clipFileInputRef = useRef<HTMLInputElement>(null);
+  const [stagedImport, setStagedImport] = useState<ParsedClipImport | null>(null);
+  const [selectedImportTeams, setSelectedImportTeams] = useState<Set<string>>(new Set());
+  const [selectedImportCategories, setSelectedImportCategories] = useState<Set<string>>(
+    new Set()
+  );
+  const [importOffsetSeconds, setImportOffsetSeconds] = useState<number>(0);
+  const [importingClips, setImportingClips] = useState<boolean>(false);
+  const [clipImportError, setClipImportError] = useState<string | null>(null);
+  const [clipFeedback, setClipFeedback] = useState<string | null>(null);
+  const [isDraggingClips, setIsDraggingClips] = useState<boolean>(false);
+  const [bulkShiftSeconds, setBulkShiftSeconds] = useState<number>(0);
+  const [confirmClearClips, setConfirmClearClips] = useState<boolean>(false);
 
   const [error, setError] = useState<string | null>(null);
   const [debugInfo, setDebugInfo] = useState<string | null>(null);
@@ -235,14 +225,6 @@ export function MatchEditorPage() {
     const cloned = JSON.parse(JSON.stringify(existingMatch)) as Match;
     cloned.season = getMatchSeason(cloned);
     setDraft(cloned);
-    const nextTs: Record<string, string> = {};
-    const nextPlayers: Record<string, string> = {};
-    for (const c of cloned.clips) {
-      nextTs[c.id] = formatSeconds(c.timestampSeconds);
-      nextPlayers[c.id] = (c.players ?? []).join(', ');
-    }
-    setTimestampTexts(nextTs);
-    setPlayersTexts(nextPlayers);
   }, [isEditing, existingMatch]);
 
   if (isEditing && loadingMatches && !existingMatch) {
@@ -331,46 +313,170 @@ export function MatchEditorPage() {
     });
   };
 
-  const addClip = () => {
-    const clipId = `clip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
-    const newClip: VideoClip = {
-      id: clipId,
-      title: '',
-      category: 'Goles',
-      quarter: 'Q1',
-      matchClock: '00:00',
-      timestampSeconds: 0,
-      outcome: '',
-      players: [],
-      note: '',
-    };
-    setDraft((prev) => ({ ...prev, clips: [...prev.clips, newClip] }));
-    setTimestampTexts((prev) => ({ ...prev, [clipId]: '00:00' }));
-    setPlayersTexts((prev) => ({ ...prev, [clipId]: '' }));
+  const initStagedImport = (parsed: ParsedClipImport) => {
+    setStagedImport(parsed);
+    setSelectedImportTeams(new Set(parsed.teams));
+    setSelectedImportCategories(new Set(parsed.categories));
+    setImportOffsetSeconds(0);
+    setClipImportError(null);
+    setClipFeedback(null);
+    setConfirmClearClips(false);
   };
 
-  const updateClip = (clipId: string, patch: Partial<VideoClip>) => {
-    setDraft((prev) => ({
-      ...prev,
-      clips: prev.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
-    }));
+  const processClipFile = async (file: File) => {
+    setImportingClips(true);
+    setClipImportError(null);
+    setClipFeedback(null);
+    try {
+      const parsed = await parseClipsFile(file);
+      initStagedImport(parsed);
+    } catch (err) {
+      setClipImportError(
+        err instanceof Error ? err.message : 'No se pudo leer el archivo de clips.'
+      );
+      setStagedImport(null);
+    } finally {
+      setImportingClips(false);
+      if (clipFileInputRef.current) clipFileInputRef.current.value = '';
+    }
   };
 
-  const moveClip = (index: number, direction: -1 | 1) => {
-    setDraft((prev) => {
-      const target = index + direction;
-      if (target < 0 || target >= prev.clips.length) return prev;
-      const next = [...prev.clips];
-      [next[index], next[target]] = [next[target], next[index]];
-      return { ...prev, clips: next };
+  const handleClipFileSelected = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    void processClipFile(file);
+  };
+
+  const handleClipDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingClips(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    void processClipFile(file);
+  };
+
+  const handleChangeExcelSheet = async (sheetName: string) => {
+    if (!stagedImport?.workbookBuffer) return;
+    setImportingClips(true);
+    setClipImportError(null);
+    try {
+      const reparsed = await reparseExcelSheet(
+        stagedImport.workbookBuffer,
+        stagedImport.fileName,
+        sheetName
+      );
+      initStagedImport(reparsed);
+    } catch (err) {
+      setClipImportError(
+        err instanceof Error ? err.message : 'No se pudo leer la hoja seleccionada.'
+      );
+    } finally {
+      setImportingClips(false);
+    }
+  };
+
+  const toggleImportTeam = (teamName: string) => {
+    setSelectedImportTeams((prev) => {
+      const next = new Set(prev);
+      if (next.has(teamName)) next.delete(teamName);
+      else next.add(teamName);
+      return next;
     });
   };
 
-  const removeClip = (clipId: string) => {
+  const toggleImportCategory = (catName: string) => {
+    setSelectedImportCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(catName)) next.delete(catName);
+      else next.add(catName);
+      return next;
+    });
+  };
+
+  const stagedCounts = useMemo(() => {
+    const teamCounts: Record<string, number> = {};
+    const catCounts: Record<string, number> = {};
+    if (stagedImport) {
+      for (const c of stagedImport.clips) {
+        if (c.team) teamCounts[c.team] = (teamCounts[c.team] ?? 0) + 1;
+        catCounts[c.category] = (catCounts[c.category] ?? 0) + 1;
+      }
+    }
+    return { teamCounts, catCounts };
+  }, [stagedImport]);
+
+  const filteredStagedClips = useMemo(() => {
+    if (!stagedImport) return [];
+    const base = stagedImport.clips.filter((c) => {
+      if (stagedImport.teams.length > 0 && c.team && !selectedImportTeams.has(c.team)) {
+        return false;
+      }
+      if (!selectedImportCategories.has(c.category)) return false;
+      return true;
+    });
+    return shiftClipsTimestamps(base, importOffsetSeconds);
+  }, [stagedImport, selectedImportTeams, selectedImportCategories, importOffsetSeconds]);
+
+  const loadedCategoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of draft.clips) {
+      map.set(c.category, (map.get(c.category) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).sort(
+      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es')
+    );
+  }, [draft.clips]);
+
+  const applyStagedClips = (mode: 'replace' | 'append') => {
+    if (filteredStagedClips.length === 0) return;
+    if (mode === 'replace') {
+      const next = filteredStagedClips.slice(0, MAX_IMPORT_CLIPS);
+      setDraft((prev) => ({ ...prev, clips: next }));
+      setClipFeedback(
+        `Se cargaron ${next.length} clips desde ${stagedImport?.fileName ?? 'archivo'}. Guardá el partido para subirlos a Firebase.`
+      );
+    } else {
+      const combined = [...draft.clips, ...filteredStagedClips].sort(
+        (a, b) => a.timestampSeconds - b.timestampSeconds
+      );
+      const next = combined.slice(0, MAX_IMPORT_CLIPS);
+      const addedCount = next.length - draft.clips.length;
+      setDraft((prev) => ({ ...prev, clips: next }));
+      setClipFeedback(
+        addedCount < filteredStagedClips.length
+          ? `Se sumaron ${addedCount} clips (límite máximo ${MAX_IMPORT_CLIPS}). Guardá el partido para subirlos a Firebase.`
+          : `Se sumaron ${filteredStagedClips.length} clips (total: ${next.length}). Guardá el partido para subirlos a Firebase.`
+      );
+    }
+    setStagedImport(null);
+    setConfirmClearClips(false);
+  };
+
+  const removeCategoryClips = (category: string) => {
     setDraft((prev) => ({
       ...prev,
-      clips: prev.clips.filter((c) => c.id !== clipId),
+      clips: prev.clips.filter((c) => c.category !== category),
     }));
+    setClipFeedback(`Se quitó la categoría "${category}".`);
+  };
+
+  const handleBulkShiftClips = () => {
+    const delta = Math.round(Number.isFinite(bulkShiftSeconds) ? bulkShiftSeconds : 0);
+    if (delta === 0) return;
+    setDraft((prev) => ({
+      ...prev,
+      clips: shiftClipsTimestamps(prev.clips, delta).sort(
+        (a, b) => a.timestampSeconds - b.timestampSeconds
+      ),
+    }));
+    setClipFeedback(`Timestamps desplazados ${delta > 0 ? `+${delta}` : delta}s.`);
+    setBulkShiftSeconds(0);
+  };
+
+  const handleClearAllClips = () => {
+    setDraft((prev) => ({ ...prev, clips: [] }));
+    setConfirmClearClips(false);
+    setClipFeedback('Se vació la lista de clips. Guardá el partido para confirmar.');
   };
 
   const addNote = () => {
@@ -473,19 +579,21 @@ export function MatchEditorPage() {
       return null;
     }
 
-    const sanitizedClips: VideoClip[] = draft.clips.map((c, idx) => ({
+    const sanitizedClips: VideoClip[] = draft.clips.slice(0, MAX_IMPORT_CLIPS).map((c, idx) => ({
       ...c,
-      title: c.title.trim() || `Clip ${idx + 1}`,
-      matchClock: c.matchClock.trim() || '00:00',
+      id: c.id.trim() || `clip-${idx + 1}`,
+      title: c.title.trim() || c.category || `Clip ${idx + 1}`,
+      category: c.category.trim() || 'Ingresos',
+      matchClock: c.matchClock.trim() || formatSeconds(c.timestampSeconds),
       timestampSeconds: Math.max(0, Math.floor(c.timestampSeconds)),
+      team: c.team?.trim() || undefined,
       outcome: c.outcome?.trim() || undefined,
       note: c.note?.trim() || undefined,
       youtubeUrl: c.youtubeUrl?.trim() || undefined,
       driveUrl: c.driveUrl?.trim() || undefined,
-      players: (playersTexts[c.id] ?? (c.players ?? []).join(', '))
-        .split(',')
-        .map((p) => p.trim())
-        .filter(Boolean),
+      players: Array.isArray(c.players)
+        ? c.players.map((p) => p.trim()).filter(Boolean).slice(0, 8)
+        : undefined,
     }));
 
     const sanitizedNotes: AnalystNote[] = draft.analystNotes
@@ -1372,212 +1480,489 @@ export function MatchEditorPage() {
           </div>
         </section>
 
-        {/* SECTION 4: Índice de Clips */}
+        {/* SECTION 4: Clips y Etiquetas (Importación automática) */}
         <section id="sec-clips" className="bp-panel scroll-mt-20 overflow-hidden rounded-xl">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3">
             <div className="flex items-center gap-2">
               <span className="flex h-6 w-6 items-center justify-center rounded border border-[#1A0B0D]/15 bg-[#1A0B0D] text-[#FF7A82]">
                 <Clapperboard className="h-3.5 w-3.5" />
               </span>
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
-                4. Índice de Clips y Etiquetas ({draft.clips.length})
-              </h2>
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#1A0B0D]">
+                  4. Clips y Etiquetas · Importación automática ({draft.clips.length})
+                </h2>
+                <p className="text-[11px] text-[#2A1518]/60">
+                  Subí el archivo de etiquetas y se generan todos los saltos ?t=... al video
+                </p>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={addClip}
-              className="inline-flex items-center gap-1 rounded-md bg-[#1A0B0D] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3A1519] cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5 text-[#FF7A82]" />
-              Agregar clip
-            </button>
+            <span className="rounded border border-[#1A0B0D]/15 bg-white px-2 py-0.5 font-mono-tech text-[10px] font-semibold text-[#2A1518]/70">
+              Máx. {MAX_IMPORT_CLIPS} clips
+            </span>
           </div>
 
-          <div className="space-y-3 p-4 sm:p-5">
-            {draft.clips.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[#1A0B0D]/20 bg-[#F8FAFC] p-6 text-center text-xs text-[#2A1518]/60">
-                Todavía no agregaste clips. Hacé clic en <strong>+ Agregar clip</strong> para
-                indexar goles, cortos, ingresos, salidas o jugadas defensivas.
+          <div className="space-y-4 p-4 sm:p-5">
+            {/* Hidden file input */}
+            <input
+              ref={clipFileInputRef}
+              type="file"
+              accept=".csv,.tsv,.txt,.xlsx,.xls,.xml,.json"
+              onChange={handleClipFileSelected}
+              className="hidden"
+            />
+
+            {/* Dropzone */}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingClips(true);
+              }}
+              onDragLeave={() => setIsDraggingClips(false)}
+              onDrop={handleClipDrop}
+              onClick={() => clipFileInputRef.current?.click()}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  clipFileInputRef.current?.click();
+                }
+              }}
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-5 py-7 text-center transition-colors ${
+                isDraggingClips
+                  ? 'border-[#E11D2E] bg-[#E11D2E]/8'
+                  : 'border-[#1A0B0D]/25 bg-[#F8FAFC] hover:border-[#B91C1C] hover:bg-[#E11D2E]/5'
+              }`}
+            >
+              {importingClips ? (
+                <>
+                  <Loader2 className="h-7 w-7 animate-spin text-[#E11D2E]" />
+                  <p className="mt-2.5 text-sm font-bold text-[#1A0B0D]">
+                    Leyendo archivo de clips...
+                  </p>
+                </>
+              ) : (
+                <>
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[#E11D2E]/35 bg-[#E11D2E]/10 text-[#B91C1C]">
+                    <Upload className="h-5 w-5" />
+                  </span>
+                  <p className="mt-2.5 text-sm font-bold text-[#1A0B0D]">
+                    Arrastrá tu archivo de recortes o hacé clic para elegirlo
+                  </p>
+                  <p className="mt-1 max-w-lg text-xs text-[#2A1518]/65">
+                    Compatible con <strong>LongoMatch</strong>, <strong>Nacsport</strong>,{' '}
+                    <strong>SportsCode</strong>, <strong>Excel/CSV</strong> y <strong>JSON</strong>{' '}
+                    — hasta 1.000 clips con salto automático <code>?t=...</code> al video de
+                    YouTube.
+                  </p>
+                  <div className="mt-3 flex flex-wrap justify-center gap-1.5 font-mono-tech text-[10px]">
+                    {['.CSV', '.XLSX', '.XLS', '.XML', '.JSON'].map((ext) => (
+                      <span
+                        key={ext}
+                        className="rounded border border-[#1A0B0D]/15 bg-white px-2 py-0.5 font-semibold text-[#1A0B0D]"
+                      >
+                        {ext}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {clipImportError && (
+              <div className="flex items-start gap-2 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 p-3 text-xs font-medium text-[#B91C1C]">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{clipImportError}</span>
               </div>
-            ) : (
-              draft.clips.map((clip, idx) => (
-                <article
-                  key={clip.id}
-                  className="rounded-lg border border-[#1A0B0D]/15 bg-[#F8FAFC] p-3.5 sm:p-4"
+            )}
+
+            {clipFeedback && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/10 p-3 text-xs font-medium text-[#15803D]">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>{clipFeedback}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setClipFeedback(null)}
+                  aria-label="Cerrar aviso"
+                  className="rounded p-0.5 hover:bg-[#22C55E]/15 cursor-pointer"
                 >
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <span className="rounded bg-[#1A0B0D] px-2 py-0.5 font-mono-tech text-[10px] font-bold text-[#FF7A82]">
-                      CLIP #{idx + 1} · ?t={clip.timestampSeconds}s
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Staging Preview Panel */}
+            {stagedImport && (
+              <div className="space-y-4 rounded-xl border border-[#B91C1C]/35 bg-white p-4 shadow-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#1A0B0D]/10 pb-3">
+                  <div className="flex items-center gap-2">
+                    <FileSpreadsheet className="h-4.5 w-4.5 text-[#B91C1C]" />
+                    <div>
+                      <p className="text-sm font-bold text-[#1A0B0D]">{stagedImport.fileName}</p>
+                      <p className="font-mono-tech text-[11px] text-[#2A1518]/65">
+                        {stagedImport.format.toUpperCase()} · {stagedImport.clips.length} clips
+                        detectados · {filteredStagedClips.length} seleccionados
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStagedImport(null)}
+                    className="inline-flex items-center gap-1 rounded border border-[#1A0B0D]/15 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#1A0B0D] hover:border-[#1A0B0D] cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                    Cancelar
+                  </button>
+                </div>
+
+                {stagedImport.truncatedCount > 0 && (
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-950">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      El archivo tenía {stagedImport.clips.length + stagedImport.truncatedCount}{' '}
+                      recortes. Se cargaron los primeros <strong>{MAX_IMPORT_CLIPS}</strong> por
+                      orden cronológico (límite máximo por partido).
                     </span>
-                    <div className="flex items-center gap-1">
+                  </div>
+                )}
+
+                {/* Excel Sheet Selector */}
+                {stagedImport.sheetNames && stagedImport.sheetNames.length > 1 && (
+                  <div className="max-w-xs">
+                    <label htmlFor="clip-sheet-select" className={LABEL_CLS}>
+                      Hoja del Excel
+                    </label>
+                    <select
+                      id="clip-sheet-select"
+                      value={stagedImport.activeSheet ?? stagedImport.sheetNames[0]}
+                      onChange={(e) => void handleChangeExcelSheet(e.target.value)}
+                      className={INPUT_CLS}
+                    >
+                      {stagedImport.sheetNames.map((sn) => (
+                        <option key={sn} value={sn}>
+                          {sn}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Team Filters */}
+                {stagedImport.teams.length > 1 && (
+                  <div>
+                    <span className={LABEL_CLS}>Filtrar por equipo</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {stagedImport.teams.map((tm) => {
+                        const active = selectedImportTeams.has(tm);
+                        return (
+                          <button
+                            key={tm}
+                            type="button"
+                            onClick={() => toggleImportTeam(tm)}
+                            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                              active
+                                ? 'border-[#E11D2E] bg-[#E11D2E] text-white'
+                                : 'border-[#1A0B0D]/15 bg-[#F8FAFC] text-[#2A1518]/65 hover:border-[#E11D2E]/50'
+                            }`}
+                          >
+                            <span>{tm}</span>
+                            <span className="font-mono-tech text-[10px] opacity-80">
+                              {stagedCounts.teamCounts[tm] ?? 0}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Category Filters */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#2A1518]/70">
+                      Filtrar por categoría ({selectedImportCategories.size}/
+                      {stagedImport.categories.length})
+                    </span>
+                    <div className="flex items-center gap-2 text-[11px] font-semibold">
                       <button
                         type="button"
-                        onClick={() => moveClip(idx, -1)}
-                        disabled={idx === 0}
-                        title="Subir"
-                        className="rounded border border-[#1A0B0D]/15 bg-white p-1 text-[#1A0B0D] hover:border-[#1A0B0D] disabled:opacity-35 cursor-pointer"
+                        onClick={() =>
+                          setSelectedImportCategories(new Set(stagedImport.categories))
+                        }
+                        className="text-[#B91C1C] hover:underline cursor-pointer"
                       >
-                        <ArrowUp className="h-3.5 w-3.5" />
+                        Todas
                       </button>
+                      <span className="text-[#2A1518]/30">·</span>
                       <button
                         type="button"
-                        onClick={() => moveClip(idx, 1)}
-                        disabled={idx === draft.clips.length - 1}
-                        title="Bajar"
-                        className="rounded border border-[#1A0B0D]/15 bg-white p-1 text-[#1A0B0D] hover:border-[#1A0B0D] disabled:opacity-35 cursor-pointer"
+                        onClick={() => setSelectedImportCategories(new Set())}
+                        className="text-[#2A1518]/65 hover:underline cursor-pointer"
                       >
-                        <ArrowDown className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeClip(clip.id)}
-                        title="Eliminar clip"
-                        className="rounded border border-[#EF4444]/35 bg-white p-1 text-[#B91C1C] hover:bg-[#EF4444]/10 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        Ninguna
                       </button>
                     </div>
                   </div>
+                  <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                    {stagedImport.categories.map((cat) => {
+                      const active = selectedImportCategories.has(cat);
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => toggleImportCategory(cat)}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[#1A0B0D] bg-[#1A0B0D] text-white'
+                              : 'border-[#1A0B0D]/15 bg-[#F8FAFC] text-[#2A1518]/65 hover:border-[#1A0B0D]/45'
+                          }`}
+                        >
+                          <span>{cat}</span>
+                          <span
+                            className={`font-mono-tech text-[10px] ${
+                              active ? 'text-[#FF7A82]' : 'text-[#2A1518]/45'
+                            }`}
+                          >
+                            {stagedCounts.catCounts[cat] ?? 0}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="sm:col-span-2">
-                      <label className={LABEL_CLS}>Título de la jugada</label>
-                      <input
-                        type="text"
-                        value={clip.title}
-                        onChange={(e) => updateClip(clip.id, { title: e.target.value })}
-                        placeholder="Gol 1-0: Desvío en primer palo"
-                        className={INPUT_CLS}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={LABEL_CLS}>Categoría</label>
-                      <select
-                        value={clip.category}
-                        onChange={(e) =>
-                          updateClip(clip.id, { category: e.target.value as ClipCategory })
-                        }
-                        className={INPUT_CLS}
+                {/* Sync Offset */}
+                <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[#1A0B0D]/12 bg-[#F8FAFC] p-3">
+                  <div className="w-36">
+                    <label htmlFor="clip-import-offset" className={LABEL_CLS}>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3 w-3" /> Ajuste sync (seg)
+                      </span>
+                    </label>
+                    <input
+                      id="clip-import-offset"
+                      type="number"
+                      value={importOffsetSeconds}
+                      onChange={(e) => setImportOffsetSeconds(Number(e.target.value) || 0)}
+                      className={INPUT_MONO_CLS}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {[-5, -3, 0, 5].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setImportOffsetSeconds(preset)}
+                        className={`rounded border px-2 py-1.5 font-mono-tech text-[11px] font-semibold cursor-pointer ${
+                          importOffsetSeconds === preset
+                            ? 'border-[#1A0B0D] bg-[#1A0B0D] text-[#FF7A82]'
+                            : 'border-[#1A0B0D]/15 bg-white text-[#1A0B0D] hover:border-[#1A0B0D]'
+                        }`}
                       >
-                        {CLIP_CATEGORIES.map((cat) => (
-                          <option key={cat} value={cat}>
-                            {cat}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                        {preset > 0 ? `+${preset}s` : `${preset}s`}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="w-full text-[11px] text-[#2A1518]/60">
+                    Usalo si tu video de YouTube empieza antes o después que el software de
+                    etiquetado (ej. <code>-3s</code> para mostrar 3 segundos de previa).
+                  </p>
+                </div>
 
-                    <div>
-                      <label className={LABEL_CLS}>Cuarto</label>
-                      <select
-                        value={clip.quarter}
-                        onChange={(e) =>
-                          updateClip(clip.id, { quarter: e.target.value as QuarterLabel })
-                        }
-                        className={INPUT_MONO_CLS}
-                      >
-                        {QUARTERS_ORDER.map((q) => (
-                          <option key={q} value={q}>
-                            {q}
-                          </option>
-                        ))}
-                      </select>
+                {/* First 5 Clips Preview */}
+                {filteredStagedClips.length > 0 && (
+                  <div className="overflow-hidden rounded-lg border border-[#1A0B0D]/12">
+                    <div className="border-b border-[#1A0B0D]/10 bg-[#F8FAFC] px-3 py-1.5 font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#2A1518]/65">
+                      Vista previa (primeros {Math.min(5, filteredStagedClips.length)} de{' '}
+                      {filteredStagedClips.length})
                     </div>
-
-                    <div>
-                      <label className={LABEL_CLS}>Reloj del partido (MM:SS)</label>
-                      <input
-                        type="text"
-                        value={clip.matchClock}
-                        onChange={(e) => updateClip(clip.id, { matchClock: e.target.value })}
-                        placeholder="06:18"
-                        className={INPUT_MONO_CLS}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={LABEL_CLS}>Timestamp video (MM:SS o seg)</label>
-                      <input
-                        type="text"
-                        value={timestampTexts[clip.id] ?? formatSeconds(clip.timestampSeconds)}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          setTimestampTexts((prev) => ({ ...prev, [clip.id]: raw }));
-                          updateClip(clip.id, { timestampSeconds: parseTimestampInput(raw) });
-                        }}
-                        placeholder="06:18 o 378"
-                        className={INPUT_MONO_CLS}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={LABEL_CLS}>Resultado / Etiqueta</label>
-                      <input
-                        type="text"
-                        value={clip.outcome ?? ''}
-                        onChange={(e) => updateClip(clip.id, { outcome: e.target.value })}
-                        placeholder="Gol jugada"
-                        className={INPUT_CLS}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={LABEL_CLS}>Jugadoras (separadas por coma)</label>
-                      <input
-                        type="text"
-                        value={playersTexts[clip.id] ?? (clip.players ?? []).join(', ')}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          setPlayersTexts((prev) => ({ ...prev, [clip.id]: raw }));
-                          updateClip(clip.id, {
-                            players: raw
-                              .split(',')
-                              .map((p) => p.trim())
-                              .filter(Boolean),
-                          });
-                        }}
-                        placeholder="#9 M. Gómez, #14 L. Ferreyra"
-                        className={INPUT_CLS}
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className={LABEL_CLS}>Nota breve</label>
-                      <input
-                        type="text"
-                        value={clip.note ?? ''}
-                        onChange={(e) => updateClip(clip.id, { note: e.target.value })}
-                        placeholder="Detalle táctico corto de la jugada..."
-                        className={INPUT_CLS}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={LABEL_CLS}>URL YouTube clip (opc.)</label>
-                      <input
-                        type="url"
-                        value={clip.youtubeUrl ?? ''}
-                        onChange={(e) => updateClip(clip.id, { youtubeUrl: e.target.value })}
-                        placeholder="https://youtu.be/..."
-                        className={INPUT_MONO_CLS}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={LABEL_CLS}>URL Drive clip (opc.)</label>
-                      <input
-                        type="url"
-                        value={clip.driveUrl ?? ''}
-                        onChange={(e) => updateClip(clip.id, { driveUrl: e.target.value })}
-                        placeholder="https://drive.google.com/..."
-                        className={INPUT_MONO_CLS}
-                      />
+                    <div className="divide-y divide-[#1A0B0D]/8">
+                      {filteredStagedClips.slice(0, 5).map((clip) => (
+                        <div
+                          key={clip.id}
+                          className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
+                        >
+                          <span className="rounded bg-[#1A0B0D] px-1.5 py-0.5 font-mono-tech text-[10px] font-bold text-[#FF7A82]">
+                            {clip.quarter} · {clip.matchClock}
+                          </span>
+                          {clip.team && (
+                            <span className="rounded border border-[#1A0B0D]/15 bg-[#F8FAFC] px-1.5 py-0.5 font-mono-tech text-[10px] text-[#2A1518]/80">
+                              {clip.team}
+                            </span>
+                          )}
+                          <span className="rounded border border-[#E11D2E]/30 bg-[#E11D2E]/10 px-1.5 py-0.5 font-mono-tech text-[10px] font-semibold text-[#991B1B]">
+                            {clip.category}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate font-semibold text-[#1A0B0D]">
+                            {clip.title}
+                          </span>
+                          <span className="font-mono-tech text-[10px] text-[#2A1518]/50">
+                            ?t={clip.timestampSeconds}s
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
-                </article>
-              ))
+                )}
+
+                {/* Staging Actions */}
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#1A0B0D]/10 pt-3">
+                  {draft.clips.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={filteredStagedClips.length === 0}
+                      onClick={() => applyStagedClips('append')}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D]/25 bg-white px-3.5 py-2 text-xs font-bold text-[#1A0B0D] hover:border-[#1A0B0D] disabled:opacity-45 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Sumar a los existentes
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={filteredStagedClips.length === 0}
+                    onClick={() => applyStagedClips('replace')}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#E11D2E] px-4 py-2 text-xs font-bold text-white hover:bg-[#B91C1C] disabled:opacity-45 cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Importar {filteredStagedClips.length} clips
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Loaded Clips Management Panel */}
+            {draft.clips.length > 0 && (
+              <div className="space-y-3 rounded-xl border border-[#1A0B0D]/15 bg-[#F8FAFC] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-[#1A0B0D] px-2 py-0.5 font-mono-tech text-xs font-bold text-[#FF7A82]">
+                      {draft.clips.length}
+                    </span>
+                    <span className="text-xs font-bold text-[#1A0B0D]">
+                      {draft.clips.length === 1 ? 'clip cargado' : 'clips cargados'} en este
+                      partido
+                    </span>
+                  </div>
+
+                  {!confirmClearClips ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearClips(true)}
+                      className="inline-flex items-center gap-1 rounded border border-[#EF4444]/35 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#B91C1C] hover:bg-[#EF4444]/10 cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Vaciar todos
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleClearAllClips}
+                        className="rounded bg-[#EF4444] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#B91C1C] cursor-pointer"
+                      >
+                        Confirmar vaciar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearClips(false)}
+                        className="rounded border border-[#1A0B0D]/20 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1A0B0D] cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Category summary pills with quick remove */}
+                <div className="flex flex-wrap gap-1.5">
+                  {loadedCategoryCounts.map(([cat, count]) => (
+                    <span
+                      key={cat}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D]/15 bg-white px-2 py-1 text-[11px] font-semibold text-[#1A0B0D]"
+                    >
+                      <span>{cat}</span>
+                      <span className="font-mono-tech text-[10px] text-[#2A1518]/55">{count}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeCategoryClips(cat)}
+                        title={`Quitar todos los clips de ${cat}`}
+                        aria-label={`Quitar categoría ${cat}`}
+                        className="rounded p-0.5 text-[#2A1518]/45 hover:bg-[#EF4444]/12 hover:text-[#B91C1C] cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+
+                {/* Bulk timestamp shift */}
+                <div className="flex flex-wrap items-center gap-2 border-t border-[#1A0B0D]/10 pt-3">
+                  <span className="inline-flex items-center gap-1 font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#2A1518]/70">
+                    <Clock className="h-3 w-3" /> Sincronizar todos (± seg):
+                  </span>
+                  <input
+                    type="number"
+                    value={bulkShiftSeconds}
+                    onChange={(e) => setBulkShiftSeconds(Number(e.target.value) || 0)}
+                    className="w-24 rounded-md border border-[#1A0B0D]/20 bg-white px-2.5 py-1 font-mono-tech text-xs text-[#1A0B0D] focus:border-[#B91C1C] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleBulkShiftClips}
+                    disabled={bulkShiftSeconds === 0}
+                    className="rounded-md bg-[#1A0B0D] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#3A1519] disabled:opacity-45 cursor-pointer"
+                  >
+                    Desplazar todos
+                  </button>
+                </div>
+
+                {/* Collapsible sample table */}
+                <details className="border-t border-[#1A0B0D]/10 pt-2">
+                  <summary className="cursor-pointer text-[11px] font-bold text-[#B91C1C] hover:underline select-none">
+                    Ver muestra de clips (primeros {Math.min(15, draft.clips.length)} de{' '}
+                    {draft.clips.length})
+                  </summary>
+                  <div className="mt-2 overflow-x-auto rounded-lg border border-[#1A0B0D]/12 bg-white">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-[#1A0B0D]/10 bg-[#F8FAFC] font-mono-tech text-[10px] uppercase text-[#2A1518]/65">
+                          <th className="px-2.5 py-1.5">Cuarto</th>
+                          <th className="px-2.5 py-1.5">Reloj / ?t=</th>
+                          <th className="px-2.5 py-1.5">Equipo</th>
+                          <th className="px-2.5 py-1.5">Categoría</th>
+                          <th className="px-2.5 py-1.5">Título</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1A0B0D]/8">
+                        {draft.clips.slice(0, 15).map((clip) => (
+                          <tr key={clip.id}>
+                            <td className="px-2.5 py-1.5 font-mono-tech text-[11px] font-bold text-[#1A0B0D]">
+                              {clip.quarter}
+                            </td>
+                            <td className="px-2.5 py-1.5 font-mono-tech text-[11px] text-[#2A1518]/75">
+                              {clip.matchClock}{' '}
+                              <span className="text-[#2A1518]/45">(?t={clip.timestampSeconds}s)</span>
+                            </td>
+                            <td className="px-2.5 py-1.5 text-[11px] text-[#2A1518]/75">
+                              {clip.team || '—'}
+                            </td>
+                            <td className="px-2.5 py-1.5 font-mono-tech text-[10px] font-semibold text-[#991B1B]">
+                              {clip.category}
+                            </td>
+                            <td className="max-w-xs truncate px-2.5 py-1.5 text-[11px] font-medium text-[#1A0B0D]">
+                              {clip.title}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              </div>
             )}
           </div>
         </section>

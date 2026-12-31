@@ -9,7 +9,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import type { Match, QuarterLabel, TeamMatchStats } from '../types';
+import type { Match, QuarterLabel, TeamMatchStats, VideoClip } from '../types';
 import { sortMatchesByDateDesc } from '../utils/stats';
 
 const MATCHES_COLLECTION = 'matches';
@@ -123,6 +123,46 @@ function serializeTeamStats(s: TeamMatchStats): Record<string, unknown> {
   return out;
 }
 
+function serializeClip(c: VideoClip, idx: number): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    id: clampStr(c.id || `clip-${idx + 1}`, 80, `clip-${idx + 1}`),
+    title: clampStr(c.title || c.category || `Clip ${idx + 1}`, 140, `Clip ${idx + 1}`),
+    category: clampStr(c.category || 'Ingresos', 60, 'Ingresos'),
+    quarter: VALID_QUARTERS.has(c.quarter) ? c.quarter : ('Q1' as QuarterLabel),
+    matchClock: clampStr(c.matchClock || '00:00', 16, '00:00'),
+    timestampSeconds: clampInt(c.timestampSeconds ?? 0, 0, 86400),
+  };
+
+  if (typeof c.team === 'string' && c.team.trim()) {
+    out.team = clampStr(c.team, 60);
+  }
+  if (typeof c.outcome === 'string' && c.outcome.trim()) {
+    out.outcome = clampStr(c.outcome, 80);
+  }
+  if (typeof c.note === 'string' && c.note.trim()) {
+    out.note = clampStr(c.note, 240);
+  }
+  const ytUrl = normalizeExternalUrl(c.youtubeUrl);
+  if (ytUrl) {
+    out.youtubeUrl = ytUrl;
+  }
+  const driveUrl = normalizeExternalUrl(c.driveUrl);
+  if (driveUrl) {
+    out.driveUrl = driveUrl;
+  }
+  if (Array.isArray(c.players)) {
+    const cleanPlayers = c.players
+      .map((p) => (typeof p === 'string' ? p.trim().slice(0, 40) : ''))
+      .filter(Boolean)
+      .slice(0, 8);
+    if (cleanPlayers.length > 0) {
+      out.players = cleanPlayers;
+    }
+  }
+
+  return out;
+}
+
 /**
  * Strictly constructs only the fields allowed by firestore.rules (/matches/{matchId})
  * and clamps numbers/strings to rule bounds.
@@ -171,7 +211,9 @@ export function serializeMatchForFirestore(match: Match): Record<string, unknown
       rival: serializeTeamStats(match.stats.rival),
     },
     video,
-    clips: stripUndefined((Array.isArray(match.clips) ? match.clips : []).slice(0, 200)),
+    clips: (Array.isArray(match.clips) ? match.clips : [])
+      .slice(0, 1000)
+      .map((c, idx) => serializeClip(c, idx)),
     analystNotes: stripUndefined(
       (Array.isArray(match.analystNotes) ? match.analystNotes : []).slice(0, 30)
     ),
