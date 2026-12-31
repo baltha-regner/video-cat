@@ -9,6 +9,7 @@ import {
   Check,
   CheckCircle2,
   Clapperboard,
+  Clock,
   Copy,
   Database,
   Download,
@@ -24,6 +25,8 @@ import {
   Save,
   Search,
   ShieldAlert,
+  ShieldCheck,
+  ShieldOff,
   Sparkles,
   Star,
   Trash2,
@@ -41,6 +44,7 @@ import { isValidSeasonYear, sortSeasonsDesc } from '../services/settingsService'
 import { slugifyTeamId } from '../services/teamsService';
 import {
   adminCreateUserAccount,
+  adminDeleteUserProfile,
   adminUpdateUserProfile,
   subscribeAllUsers,
 } from '../services/usersService';
@@ -200,6 +204,7 @@ export function AdminPage() {
   } | null>(null);
   const [credsCopied, setCredsCopied] = useState(false);
   const [busyUserUid, setBusyUserUid] = useState<string | null>(null);
+  const [confirmDeleteUserUid, setConfirmDeleteUserUid] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -260,7 +265,7 @@ export function AdminPage() {
     if (!createdCredentials) return;
     const text = [
       `Video CAT — Acceso para ${createdCredentials.displayName} (${createdCredentials.role})`,
-      `Portal: https://baltha-regner.github.io/video-cat/login`,
+      `Portal: https://baltha-regner.github.io/video-cat/`,
       `Usuario: ${createdCredentials.email}`,
       `Clave: ${createdCredentials.password}`,
     ].join('\n');
@@ -307,6 +312,58 @@ export function AdminPage() {
       setBusyUserUid(null);
     }
   };
+
+  const handleToggleUserApproved = async (u: UserProfile, nextApproved?: boolean) => {
+    if (!isAdmin) return;
+    if (u.uid === user?.uid && isAdmin) return;
+    setBusyUserUid(u.uid);
+    setActionError(null);
+    const target = typeof nextApproved === 'boolean' ? nextApproved : u.approved !== true;
+    try {
+      await adminUpdateUserProfile({ ...u, approved: target });
+      setActionSuccess(
+        target
+          ? `Acceso aprobado para ${u.displayName}. Ya puede ingresar y ver los partidos.`
+          : `Acceso bloqueado para ${u.displayName}.`
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'No se pudo actualizar el acceso del usuario.'
+      );
+    } finally {
+      setBusyUserUid(null);
+    }
+  };
+
+  const handleDeleteUser = async (u: UserProfile) => {
+    if (!isAdmin) return;
+    if (u.uid === user?.uid && isAdmin) return;
+    setBusyUserUid(u.uid);
+    setActionError(null);
+    try {
+      await adminDeleteUserProfile(u.uid);
+      setConfirmDeleteUserUid(null);
+      setActionSuccess(`Perfil de "${u.displayName}" eliminado.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'No se pudo eliminar el usuario.');
+    } finally {
+      setBusyUserUid(null);
+    }
+  };
+
+  const pendingUsers = useMemo(
+    () => users.filter((u) => u.approved !== true && !(u.uid === user?.uid && isAdmin)),
+    [users, user?.uid, isAdmin]
+  );
+
+  const sortedUsers = useMemo(() => {
+    return [...users].sort((a, b) => {
+      const aPending = a.approved !== true && !(a.uid === user?.uid && isAdmin) ? 1 : 0;
+      const bPending = b.approved !== true && !(b.uid === user?.uid && isAdmin) ? 1 : 0;
+      if (aPending !== bPending) return bPending - aPending;
+      return (b.createdAt ?? 0) - (a.createdAt ?? 0);
+    });
+  }, [users, user?.uid, isAdmin]);
 
   const matchCountsByTeam = useMemo(() => {
     const map = new Map<string, number>();
@@ -830,6 +887,11 @@ export function AdminPage() {
             >
               {users.length}
             </span>
+            {pendingUsers.length > 0 && (
+              <span className="rounded bg-amber-500 px-1.5 py-0.5 font-mono-tech text-[10px] font-bold text-white">
+                {pendingUsers.length} pend.
+              </span>
+            )}
           </button>
         </div>
       </section>
@@ -1629,6 +1691,83 @@ export function AdminPage() {
       {/* ==================== TAB: USUARIOS ==================== */}
       {activeTab === 'usuarios' && (
         <section className="mt-5 space-y-5">
+          {/* Pending Approvals Highlight */}
+          {pendingUsers.length > 0 && (
+            <div className="overflow-hidden rounded-xl border-2 border-amber-500/50 bg-amber-500/10">
+              <div className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/15 px-4 py-3">
+                <Clock className="h-4 w-4 text-amber-900" />
+                <h2 className="text-xs font-bold uppercase tracking-wider text-amber-950">
+                  Solicitudes pendientes de aprobación ({pendingUsers.length})
+                </h2>
+              </div>
+              <div className="divide-y divide-amber-500/20">
+                {pendingUsers.map((u) => {
+                  const busy = busyUserUid === u.uid;
+                  const initial = u.displayName.trim().slice(0, 1).toUpperCase() || 'U';
+                  return (
+                    <article
+                      key={`pending-${u.uid}`}
+                      className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {u.photoURL ? (
+                          <img
+                            src={u.photoURL}
+                            alt={u.displayName}
+                            referrerPolicy="no-referrer"
+                            className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-amber-700/20"
+                          />
+                        ) : (
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-900 font-mono-tech text-xs font-bold text-white">
+                            {initial}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-sm font-bold text-[#1A0B0D]">
+                              {u.displayName}
+                            </span>
+                            <span className="rounded bg-white/80 px-1.5 py-0.5 font-mono-tech text-[9px] font-semibold uppercase text-amber-950">
+                              {u.provider === 'google' ? 'Google' : 'Correo'}
+                            </span>
+                          </div>
+                          <p className="truncate font-mono-tech text-[11px] text-[#2A1518]/75">
+                            {u.email}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busy || !isAdmin}
+                          onClick={() => void handleToggleUserApproved(u, true)}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-[#15803D] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#166534] disabled:opacity-50 cursor-pointer"
+                        >
+                          {busy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          )}
+                          Aprobar acceso
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy || !isAdmin}
+                          onClick={() => void handleDeleteUser(u)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#EF4444]/40 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#B91C1C] transition-colors hover:bg-[#EF4444]/10 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Rechazar
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Create User Card */}
           <div className="bp-panel overflow-hidden rounded-xl">
             <div className="flex items-center gap-2 border-b border-[#1A0B0D]/12 bg-[#F8FAFC] px-4 py-3">
@@ -1640,7 +1779,7 @@ export function AdminPage() {
                   Generar usuario para entrenador / jugador
                 </h2>
                 <p className="text-[11px] text-[#2A1518]/60">
-                  Tu sesión de administrador no se cierra al crear cuentas nuevas.
+                  Las cuentas que creás acá entran directo. Tu sesión de administrador no se cierra.
                 </p>
               </div>
             </div>
@@ -1724,8 +1863,8 @@ export function AdminPage() {
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[11px] text-[#2A1518]/60">
-                  Los usuarios que ingresen con <strong>Google</strong> aparecen automáticamente en
-                  la lista de abajo apenas inicien sesión una vez.
+                  Quienes ingresen con <strong>Google</strong> quedan en estado{' '}
+                  <strong>pendiente</strong> hasta que los apruebes desde arriba o desde la lista.
                 </p>
                 <button
                   type="submit"
@@ -1793,14 +1932,17 @@ export function AdminPage() {
               </div>
             ) : (
               <div className="divide-y divide-[#1A0B0D]/10">
-                {users.map((u) => {
+                {sortedUsers.map((u) => {
                   const busy = busyUserUid === u.uid;
+                  const isOwnAdmin = u.uid === user?.uid && isAdmin;
+                  const isApprovedUser = isOwnAdmin || u.approved === true;
                   const canComment = u.canComment !== false;
+                  const isConfirmingDelete = confirmDeleteUserUid === u.uid;
                   const initial = u.displayName.trim().slice(0, 1).toUpperCase() || 'U';
                   return (
                     <article
                       key={u.uid}
-                      className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                      className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         {u.photoURL ? (
@@ -1823,6 +1965,19 @@ export function AdminPage() {
                             <span className="rounded border border-[#1A0B0D]/12 bg-[#F8FAFC] px-1.5 py-0.5 font-mono-tech text-[9px] font-semibold uppercase text-[#2A1518]/65">
                               {u.provider === 'google' ? 'Google' : 'Correo'}
                             </span>
+                            {isOwnAdmin ? (
+                              <span className="rounded border border-[#1A0B0D]/20 bg-[#1A0B0D] px-1.5 py-0.5 font-mono-tech text-[9px] font-bold uppercase text-[#FF7A82]">
+                                Admin
+                              </span>
+                            ) : isApprovedUser ? (
+                              <span className="rounded border border-[#22C55E]/40 bg-[#22C55E]/12 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold uppercase text-[#15803D]">
+                                Acceso activo
+                              </span>
+                            ) : (
+                              <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold uppercase text-amber-900">
+                                Pendiente
+                              </span>
+                            )}
                           </div>
                           <p className="truncate font-mono-tech text-[11px] text-[#2A1518]/60">
                             {u.email}
@@ -1849,6 +2004,34 @@ export function AdminPage() {
 
                         <button
                           type="button"
+                          disabled={busy || !isAdmin || isOwnAdmin}
+                          onClick={() => void handleToggleUserApproved(u)}
+                          title={
+                            isOwnAdmin
+                              ? 'Tu cuenta de administrador siempre tiene acceso'
+                              : undefined
+                          }
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                            isApprovedUser
+                              ? 'border-[#22C55E]/40 bg-[#22C55E]/12 text-[#15803D] hover:bg-[#22C55E]/20'
+                              : 'border-amber-500/50 bg-amber-500/15 text-amber-950 hover:bg-[#15803D] hover:border-[#15803D] hover:text-white'
+                          }`}
+                        >
+                          {isApprovedUser ? (
+                            <>
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                              Acceso: Habilitado
+                            </>
+                          ) : (
+                            <>
+                              <ShieldOff className="h-3.5 w-3.5" />
+                              Aprobar acceso
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
                           disabled={busy || !isAdmin}
                           onClick={() => void handleToggleUserCanComment(u)}
                           className={`rounded-md border px-2.5 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
@@ -1859,6 +2042,39 @@ export function AdminPage() {
                         >
                           {canComment ? 'Comentarios: Habilitado' : 'Comentarios: Bloqueado'}
                         </button>
+
+                        {!isOwnAdmin &&
+                          (isConfirmingDelete ? (
+                            <div className="inline-flex items-center gap-1 rounded-md border border-[#EF4444]/40 bg-[#EF4444]/10 px-2 py-1">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleDeleteUser(u)}
+                                className="inline-flex items-center gap-1 rounded bg-[#EF4444] px-2 py-0.5 text-[11px] font-bold text-white disabled:opacity-60 cursor-pointer"
+                              >
+                                {busy && <Loader2 className="h-3 w-3 animate-spin" />}
+                                ¿Confirmar?
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setConfirmDeleteUserUid(null)}
+                                className="rounded border border-[#1A0B0D]/15 bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1A0B0D] cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busy || !isAdmin}
+                              onClick={() => setConfirmDeleteUserUid(u.uid)}
+                              title={`Eliminar perfil de ${u.displayName}`}
+                              className="inline-flex items-center gap-1 rounded-md border border-[#EF4444]/35 bg-white px-2 py-1.5 text-[11px] font-semibold text-[#B91C1C] hover:bg-[#EF4444]/10 disabled:opacity-50 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          ))}
                       </div>
                     </article>
                   );

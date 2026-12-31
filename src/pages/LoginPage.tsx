@@ -115,15 +115,17 @@ export function LoginPage() {
 
   return (
     <main className="mx-auto max-w-md px-4 py-10 sm:py-16">
-      <div className="mb-4">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D]/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#1A0B0D] transition-colors hover:border-[#1A0B0D]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Volver al portal
-        </Link>
-      </div>
+      {!isFirebaseConfigured && (
+        <div className="mb-4">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#1A0B0D]/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#1A0B0D] transition-colors hover:border-[#1A0B0D]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Volver al portal
+          </Link>
+        </div>
+      )}
 
       <section className="bp-panel relative overflow-hidden rounded-xl p-6 sm:p-8">
         <div className="absolute inset-x-0 top-0 h-1 bg-[#E11D2E]" />
@@ -144,7 +146,7 @@ export function LoginPage() {
           <p className="mt-1 text-xs leading-relaxed text-[#2A1518]/65">
             {resetMode
               ? 'Ingresá el correo de tu cuenta para recibir el enlace de recuperación.'
-              : 'Entrá con Google o con tu usuario del club para comentar partidos y clips. Los administradores acceden también al panel de gestión.'}
+              : 'Portal privado del club. Entrá con tu usuario y clave asignados, o solicitá acceso con Google (requiere aprobación del administrador).'}
           </p>
         </div>
 
@@ -280,7 +282,8 @@ export function LoginPage() {
       </section>
 
       <p className="mt-4 text-center text-[11px] text-[#2A1518]/55">
-        ¿No tenés cuenta? Ingresá directo con Google o pedile tu usuario al analista del club.
+        ¿Todavía no tenés acceso? Pedile tu usuario al analista del club o ingresá con Google para
+        quedar pendiente de aprobación.
       </p>
     </main>
   );

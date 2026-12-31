@@ -203,6 +203,7 @@ export interface UserProfile {
   role: UserRole;
   photoURL?: string;
   provider?: 'google' | 'password';
+  approved: boolean;
   canComment: boolean;
   createdAt: number;
 }

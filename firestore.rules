@@ -6,7 +6,7 @@ rules_version = '2';
 //
 // Collection: /matches/{matchId}
 // Document ID: matchId (must equal data.id; non-empty string, 1..120 chars)
-// Read access: Public portal for coaches and players (allow read: if true)
+// Read access: Approved members only (isApprovedMember())
 // Write access: Authenticated admins listed in /admins/{request.auth.uid} only
 // Fields:
 //   - id: string (required, immutable, must equal matchId, 1..120 chars)
@@ -52,7 +52,7 @@ rules_version = '2';
 //
 // Collection: /teams/{teamId}
 // Document ID: teamId (must equal data.id; slug 2..64 chars matching ^[a-z0-9][a-z0-9-]*[a-z0-9]$)
-// Read access: Public portal for coaches and players (allow read: if true)
+// Read access: Approved members only (isApprovedMember())
 // Write access: Authenticated admins listed in /admins/{request.auth.uid} only
 // Fields:
 //   - id: string (required, immutable, must equal teamId, slug 2..64 chars)
@@ -67,7 +67,7 @@ rules_version = '2';
 //
 // Collection: /settings/{docId}
 // Document ID: strictly 'portal' (/settings/portal)
-// Read access: Public portal reads configured seasons & defaultSeason
+// Read access: Approved members only (isApprovedMember())
 // Write access: Authenticated admins only (create/update); delete denied
 // Fields:
 //   - seasons: list (required, 1..20 items; element format enforced client-side)
@@ -80,9 +80,11 @@ rules_version = '2';
 //
 // Collection: /matches/{matchId}/comments/{commentId}
 // Document ID: commentId (must equal data.id; non-empty string, 1..120 chars)
-// Read access: Public portal so everyone opening a match can read coach discussions
-// Write access: Signed-in users whose /users/{uid} does not disable canComment, or admins.
-//               Updates and deletes restricted to the comment author or admins.
+// Read access: Approved members only (isApprovedMember())
+// Write access: Admins, or signed-in users whose /users/{uid} has BOTH approved == true
+//               AND canComment == true.
+//               Updates and deletes restricted to admins or the comment author while
+//               still an approved member (isApprovedMember()).
 // Fields:
 //   - id: string (required, immutable, must equal commentId, 1..120 chars)
 //   - matchId: string (required, immutable, must equal path matchId)
@@ -105,9 +107,12 @@ rules_version = '2';
 //
 // Collection: /users/{uid}
 // Document ID: Firebase Auth UID (must equal data.uid)
-// Read access: `get` by owner or admin only (contains PII email); `list` by admin only.
-// Write access: Create by admin, or self-create with canComment == true and role != 'Analista'.
-//               Update by admin, or self-update with uid/canComment/role/createdAt immutable.
+// Read access: `get` by owner or admin only (contains PII email; allows watching own
+//              approval state via onSnapshot); `list` by admin only.
+// Write access: Create by admin, or self-create with approved == false, canComment == true,
+//               and role != 'Analista'.
+//               Update by admin, or self-update with uid/approved/canComment/role/createdAt
+//               immutable (legacy docs missing `approved` default to false).
 //               Delete by admin only.
 // Fields:
 //   - uid: string (required, immutable, must equal path uid)
@@ -116,6 +121,7 @@ rules_version = '2';
 //   - role: string (required, enum: 'Entrenador' | 'Analista' | 'Jugador' | 'Staff')
 //   - photoURL: string (optional, '' or http(s):// URL <= 500 chars)
 //   - provider: string (optional, enum: '' | 'google' | 'password')
+//   - approved: bool (required, must be false on non-admin create, immutable for non-admins)
 //   - canComment: bool (required, must be true on non-admin create, immutable for non-admins)
 //   - createdAt: int (required, > 0, immutable for non-admins)
 //
@@ -131,6 +137,13 @@ service cloud.firestore {
     function isAdmin() {
       return request.auth != null &&
              exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isApprovedMember() {
+      return request.auth != null &&
+             (isAdmin() ||
+              (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+               get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('approved', false) == true));
     }
 
     // ===============================================================
@@ -281,11 +294,16 @@ service cloud.firestore {
              ds is string && ds.matches('^20[0-9]{2}$') && ds in se;
     }
 
+    function isUserApprovedAndCanComment() {
+      let u = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return u.get('approved', false) == true && u.get('canComment', false) == true;
+    }
+
     function canPostComment() {
       return request.auth != null &&
              (isAdmin() ||
-              !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
-              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('canComment', true) == true);
+              (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+               isUserApprovedAndCanComment()));
     }
 
     function isValidCommentMeta(d) {
@@ -337,18 +355,20 @@ service cloud.firestore {
       let dn = d.displayName;
       let em = d.email;
       let cc = d.canComment;
+      let ap = d.approved;
       let ca = d.createdAt;
       let ph = d.get('photoURL', '');
       let pv = d.get('provider', '');
       return d.keys().hasOnly([
                'uid', 'displayName', 'email', 'role', 'photoURL',
-               'provider', 'canComment', 'createdAt'
+               'provider', 'canComment', 'approved', 'createdAt'
              ]) &&
              d.uid == uid &&
              dn is string && dn.size() > 0 && dn.size() <= 80 &&
              em is string && em.size() > 0 && em.size() <= 160 &&
              d.role in ['Entrenador', 'Analista', 'Jugador', 'Staff'] &&
              cc is bool &&
+             ap is bool &&
              ca is int && ca > 0 &&
              ph is string && ph.size() <= 500 && ph.matches('^(|https?://.*)$') &&
              pv in ['', 'google', 'password'];
@@ -358,9 +378,9 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // Public match catalog for coaches and players; writes restricted to admins
+    // Match catalog restricted to approved members; writes restricted to admins
     match /matches/{matchId} {
-      allow read: if true;
+      allow read: if isApprovedMember();
       allow create: if isAdmin() && isValidMatch(request.resource.data, matchId);
       allow update: if isAdmin() &&
                        request.resource.data.id == resource.data.id &&
@@ -368,26 +388,26 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Public coach/player discussions (global and per-clip) scoped to each match
+    // Coach/player discussions (global and per-clip) restricted to approved members
     match /matches/{matchId}/comments/{commentId} {
-      allow read: if true;
+      allow read: if isApprovedMember();
       allow create: if canPostComment() &&
                        request.resource.data.authorUid == request.auth.uid &&
                        isValidComment(request.resource.data, matchId, commentId);
-      allow update: if request.auth != null &&
-                       (resource.data.authorUid == request.auth.uid || isAdmin()) &&
+      allow update: if (isAdmin() ||
+                        (isApprovedMember() && resource.data.authorUid == request.auth.uid)) &&
                        request.resource.data.id == resource.data.id &&
                        request.resource.data.matchId == resource.data.matchId &&
                        request.resource.data.authorUid == resource.data.authorUid &&
                        request.resource.data.createdAt == resource.data.createdAt &&
                        isValidComment(request.resource.data, matchId, commentId);
-      allow delete: if request.auth != null &&
-                       (resource.data.authorUid == request.auth.uid || isAdmin());
+      allow delete: if isAdmin() ||
+                       (isApprovedMember() && resource.data.authorUid == request.auth.uid);
     }
 
-    // Public team catalog for coaches and players; writes restricted to admins
+    // Team catalog restricted to approved members; writes restricted to admins
     match /teams/{teamId} {
-      allow read: if true;
+      allow read: if isApprovedMember();
       allow create: if isAdmin() && isValidTeam(request.resource.data, teamId);
       allow update: if isAdmin() &&
                        request.resource.data.id == resource.data.id &&
@@ -395,9 +415,9 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Public portal settings strictly scoped to /settings/portal; writes restricted to admins
+    // Portal settings strictly scoped to /settings/portal; read by approved members, write by admins
     match /settings/{docId} {
-      allow read: if docId == 'portal';
+      allow read: if docId == 'portal' && isApprovedMember();
       allow create, update: if docId == 'portal' &&
                                isAdmin() &&
                                isValidPortalSettings(request.resource.data);
@@ -418,6 +438,7 @@ service cloud.firestore {
                        (isAdmin() ||
                         (request.auth != null &&
                          request.auth.uid == uid &&
+                         request.resource.data.approved == false &&
                          request.resource.data.canComment == true &&
                          request.resource.data.role != 'Analista'));
       allow update: if isValidUserProfile(request.resource.data, uid) &&
@@ -425,6 +446,7 @@ service cloud.firestore {
                        (isAdmin() ||
                         (request.auth != null &&
                          request.auth.uid == uid &&
+                         request.resource.data.approved == resource.data.get('approved', false) &&
                          request.resource.data.canComment == resource.data.canComment &&
                          request.resource.data.role == resource.data.role &&
                          request.resource.data.createdAt == resource.data.createdAt));

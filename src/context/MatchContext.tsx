@@ -98,7 +98,7 @@ interface MatchContextValue {
 const MatchContext = createContext<MatchContextValue | undefined>(undefined);
 
 export function MatchProvider({ children }: { children: ReactNode }) {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isApproved, loading: authLoading, adminCheckPending } = useAuth();
   const analystMode = Boolean(user && isAdmin);
 
   const backendMode: BackendMode = isFirebaseConfigured ? 'firebase' : 'demo';
@@ -124,6 +124,16 @@ export function MatchProvider({ children }: { children: ReactNode }) {
       setPortalSettings(null);
       setLoadingMatches(false);
       setLoadingTeams(false);
+      setSyncError(null);
+      return;
+    }
+
+    if (!isApproved) {
+      setAllMatches([]);
+      setRemoteTeams(null);
+      setPortalSettings(null);
+      setLoadingMatches(authLoading || adminCheckPending);
+      setLoadingTeams(authLoading || adminCheckPending);
       setSyncError(null);
       return;
     }
@@ -170,7 +180,7 @@ export function MatchProvider({ children }: { children: ReactNode }) {
       unsubTeams();
       unsubSettings();
     };
-  }, []);
+  }, [isApproved, authLoading, adminCheckPending]);
 
   const configuredSeasons = useMemo(
     () => sortSeasonsDesc(portalSettings?.seasons ?? APP_CONFIG.defaultSeasons),

@@ -17,7 +17,11 @@ import {
 } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from '../lib/firebase';
 import { checkIsAdminUser } from '../services/matchesService';
-import { ensureUserProfile, updateOwnUserDisplayName } from '../services/usersService';
+import {
+  ensureUserProfile,
+  subscribeOwnUserProfile,
+  updateOwnUserDisplayName,
+} from '../services/usersService';
 import type { UserProfile } from '../types';
 
 function translateAuthError(err: unknown): string {
@@ -57,6 +61,7 @@ interface AuthContextValue {
   profile: UserProfile | null;
   loading: boolean;
   isAdmin: boolean;
+  isApproved: boolean;
   adminCheckPending: boolean;
   isFirebaseConfigured: boolean;
   signIn: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -101,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           provider: nextUser.providerData.some((p) => p.providerId === 'google.com')
             ? 'google'
             : 'password',
+          approved: ok,
           canComment: true,
           createdAt: Date.now(),
         });
@@ -134,6 +140,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => unsubscribe();
   }, [hydrateUser]);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !user || adminCheckPending) return;
+    const unsubscribe = subscribeOwnUserProfile(user.uid, (nextProfile) => {
+      setProfile(nextProfile);
+    });
+    return () => unsubscribe();
+  }, [user, adminCheckPending]);
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<{ ok: true } | { ok: false; error: string }> => {
@@ -224,11 +238,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [profile]
   );
 
+  const isApproved =
+    !isFirebaseConfigured ||
+    Boolean(user && !adminCheckPending && (isAdmin || profile?.approved === true));
+
   const value: AuthContextValue = {
     user,
     profile,
     loading,
     isAdmin,
+    isApproved,
     adminCheckPending,
     isFirebaseConfigured,
     signIn,

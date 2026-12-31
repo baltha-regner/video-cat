@@ -5,6 +5,7 @@ import { MatchProvider, useMatches } from './context/MatchContext';
 import { Header } from './components/Header';
 import { ImportModal } from './components/ImportModal';
 import { RequireAuth } from './components/RequireAuth';
+import { RequireMember } from './components/RequireMember';
 import { LandingPage } from './pages/LandingPage';
 import { TeamDashboardPage } from './pages/TeamDashboardPage';
 import { MatchViewPage } from './pages/MatchViewPage';
@@ -39,9 +40,30 @@ export function App() {
             <Header />
             <div className="flex-1">
               <Routes>
-                <Route path="/" element={<LandingPage />} />
-                <Route path="/equipo/:teamId" element={<TeamDashboardPage />} />
-                <Route path="/equipo/:teamId/partido/:matchId" element={<MatchViewPage />} />
+                <Route
+                  path="/"
+                  element={
+                    <RequireMember>
+                      <LandingPage />
+                    </RequireMember>
+                  }
+                />
+                <Route
+                  path="/equipo/:teamId"
+                  element={
+                    <RequireMember>
+                      <TeamDashboardPage />
+                    </RequireMember>
+                  }
+                />
+                <Route
+                  path="/equipo/:teamId/partido/:matchId"
+                  element={
+                    <RequireMember>
+                      <MatchViewPage />
+                    </RequireMember>
+                  }
+                />
                 <Route path="/login" element={<LoginPage />} />
                 <Route
                   path="/admin"

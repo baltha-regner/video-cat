@@ -42,6 +42,7 @@ function serializeUserProfile(profile: UserProfile): Record<string, unknown> {
     displayName: profile.displayName.trim().slice(0, 80) || 'Usuario',
     email: profile.email.trim().slice(0, 160),
     role: profile.role,
+    approved: Boolean(profile.approved),
     canComment: Boolean(profile.canComment),
     createdAt: Math.max(1, Math.floor(profile.createdAt || Date.now())),
   };
@@ -66,6 +67,7 @@ export async function ensureUserProfile(user: User, isAdmin: boolean): Promise<U
       provider: user.providerData.some((p) => p.providerId === 'google.com')
         ? 'google'
         : 'password',
+      approved: isAdmin,
       canComment: true,
       createdAt: Date.now(),
     };
@@ -79,19 +81,28 @@ export async function ensureUserProfile(user: User, isAdmin: boolean): Promise<U
   const authPhoto = sanitizePhotoUrl(user.photoURL);
 
   if (snap.exists()) {
-    const existing = snap.data() as UserProfile;
+    const existing = snap.data() as Partial<UserProfile>;
+    const existingApprovedIsBool = typeof existing.approved === 'boolean';
+    const approved = isAdmin ? true : existing.approved === true;
     const merged: UserProfile = {
       uid: user.uid,
-      displayName: existing.displayName || user.displayName?.trim() || user.email?.split('@')[0] || 'Usuario',
+      displayName:
+        existing.displayName || user.displayName?.trim() || user.email?.split('@')[0] || 'Usuario',
       email: existing.email || user.email || '',
       role: existing.role || (isAdmin ? 'Analista' : 'Entrenador'),
       photoURL: existing.photoURL || authPhoto,
       provider: existing.provider || provider,
+      approved,
       canComment: existing.canComment !== false,
-      createdAt: typeof existing.createdAt === 'number' && existing.createdAt > 0 ? existing.createdAt : Date.now(),
+      createdAt:
+        typeof existing.createdAt === 'number' && existing.createdAt > 0
+          ? existing.createdAt
+          : Date.now(),
     };
 
-    if (!existing.photoURL && authPhoto) {
+    const needsAdminBackfill = isAdmin && existing.approved !== true;
+    const needsPhotoUpdate = !existing.photoURL && Boolean(authPhoto);
+    if (needsAdminBackfill || (needsPhotoUpdate && (isAdmin || existingApprovedIsBool))) {
       await setDoc(ref, serializeUserProfile(merged));
     }
     return merged;
@@ -104,12 +115,45 @@ export async function ensureUserProfile(user: User, isAdmin: boolean): Promise<U
     role: isAdmin ? 'Analista' : 'Entrenador',
     ...(authPhoto ? { photoURL: authPhoto } : {}),
     provider,
+    approved: isAdmin,
     canComment: true,
     createdAt: Date.now(),
   };
 
   await setDoc(ref, serializeUserProfile(created));
   return created;
+}
+
+export function subscribeOwnUserProfile(
+  uid: string,
+  onData: (profile: UserProfile | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const firestore = requireDb();
+  return onSnapshot(
+    doc(firestore, USERS_COLLECTION, uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const data = snap.data() as Partial<UserProfile>;
+      onData({
+        uid: data.uid || snap.id,
+        displayName: data.displayName || 'Usuario',
+        email: data.email || '',
+        role: data.role || 'Entrenador',
+        photoURL: data.photoURL,
+        provider: data.provider,
+        approved: data.approved === true,
+        canComment: data.canComment !== false,
+        createdAt: typeof data.createdAt === 'number' && data.createdAt > 0 ? data.createdAt : Date.now(),
+      });
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
 }
 
 export async function updateOwnUserDisplayName(
@@ -208,6 +252,7 @@ export async function adminCreateUserAccount(input: {
       email: cred.user.email || email,
       role: input.role,
       provider: 'password',
+      approved: true,
       canComment: true,
       createdAt: Date.now(),
     };

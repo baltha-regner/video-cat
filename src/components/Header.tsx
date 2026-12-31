@@ -16,7 +16,7 @@ export function Header() {
   const location = useLocation();
   const navigate = useNavigate();
   const { teamId } = useParams<{ teamId?: string }>();
-  const { user, isAdmin, profile, signOut } = useAuth();
+  const { user, isAdmin, isApproved, isFirebaseConfigured, profile, signOut } = useAuth();
   const { openImportModal, getTeamById } = useMatches();
   const currentTeam = getTeamById(teamId);
 
@@ -28,6 +28,10 @@ export function Header() {
 
   const handleSignOut = async () => {
     await signOut();
+    if (isFirebaseConfigured) {
+      navigate('/login');
+      return;
+    }
     if (location.pathname.startsWith('/admin')) {
       navigate('/');
     }
@@ -53,9 +57,11 @@ export function Header() {
                 <span className="text-base font-extrabold tracking-tight text-[#1A0B0D] sm:text-lg">
                   {APP_CONFIG.appName}
                 </span>
-                <div className="hidden sm:block">
-                  <SeasonSelector variant="compact" />
-                </div>
+                {isApproved && (
+                  <div className="hidden sm:block">
+                    <SeasonSelector variant="compact" />
+                  </div>
+                )}
               </div>
               <p className="truncate text-[11px] font-medium text-[#2A1518]/65 sm:text-xs">
                 {APP_CONFIG.clubName} <span className="text-[#1A0B0D]/30">|</span>{' '}
@@ -65,7 +71,7 @@ export function Header() {
           </Link>
 
           {/* Desktop breadcrumb */}
-          {!isHome && currentTeam && (
+          {isApproved && !isHome && currentTeam && (
             <nav
               aria-label="Navegación"
               className="hidden items-center gap-1.5 border-l border-[#1A0B0D]/15 pl-3 text-xs text-[#2A1518]/65 md:flex"
@@ -124,10 +130,17 @@ export function Header() {
                 <span className="max-w-[120px] truncate text-xs font-semibold text-[#1A0B0D]">
                   {displayName}
                 </span>
-                {!isAdmin && profile?.role && (
-                  <span className="rounded bg-[#E11D2E]/12 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold uppercase text-[#B91C1C]">
-                    {profile.role}
+                {!isApproved ? (
+                  <span className="rounded bg-amber-500/18 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold uppercase text-amber-900">
+                    Pendiente
                   </span>
+                ) : (
+                  !isAdmin &&
+                  profile?.role && (
+                    <span className="rounded bg-[#E11D2E]/12 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold uppercase text-[#B91C1C]">
+                      {profile.role}
+                    </span>
+                  )
                 )}
               </div>
 
