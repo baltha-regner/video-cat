@@ -1,5 +1,5 @@
 import Papa from 'papaparse';
-import { CLIP_CATEGORIES, type QuarterLabel, type VideoClip } from '../types';
+import { CLIP_CATEGORIES, type QuarterLabel, type QuarterScore, type VideoClip } from '../types';
 import { formatSeconds } from './video';
 
 export const MAX_IMPORT_CLIPS = 1000;
@@ -1042,4 +1042,205 @@ export function shiftClipsTimestamps(
       matchClock: clockWasDerivedFromVideo ? formatSeconds(nextSec) : c.matchClock,
     };
   });
+}
+
+export function isGoalOutcomeText(text?: string): boolean {
+  if (!text) return false;
+  const norm = normalizeText(text);
+  return /\bgol(es)?\b|\bgoal(s)?\b|convertido|scored/.test(norm);
+}
+
+export interface DerivedMatchStats {
+  score: { cat: number; rival: number };
+  quarters: QuarterScore[];
+  stats: {
+    cat: {
+      circleEntries: number;
+      shotsOnGoal: number;
+      penaltyCorners: { converted: number; total: number };
+      recoveries?: number;
+    };
+    rival: {
+      circleEntries: number;
+      shotsOnGoal: number;
+      penaltyCorners: { converted: number; total: number };
+      recoveries?: number;
+    };
+  };
+  goalCount: number;
+  hasAnyStats: boolean;
+}
+
+function resolveClipSide(
+  rawTeam: string | undefined,
+  ownNormSet: Set<string>,
+  rivalNormSet: Set<string>
+): 'cat' | 'rival' | null {
+  if (!rawTeam) return null;
+  const norm = normalizeText(rawTeam);
+  if (!norm) return null;
+  if (ownNormSet.has(norm)) return 'cat';
+  if (rivalNormSet.has(norm)) return 'rival';
+  return null;
+}
+
+function isGoalCategory(normCat: string): boolean {
+  return /\bgol(es)?\b|\bgoal(s)?\b/.test(normCat);
+}
+
+function isPcCategory(normCat: string): boolean {
+  return /corto|corner|\bcc\b|\bpc\b/.test(normCat);
+}
+
+function mentionsPc(text: string): boolean {
+  const norm = normalizeText(text);
+  return /corto|corner|\bcc\b|\bpc\b/.test(norm);
+}
+
+export function computeMatchStatsFromClips(
+  clips: VideoClip[],
+  options?: { ownTeamLabel?: string; rivalTeamLabel?: string }
+): DerivedMatchStats {
+  const ownNormSet = new Set(['cat', 'talleres', 'propio', 'propia', 'local', 'own', 'home']);
+  if (options?.ownTeamLabel) ownNormSet.add(normalizeText(options.ownTeamLabel));
+
+  const rivalNormSet = new Set(['rival', 'visitante', 'opponent', 'away']);
+  if (options?.rivalTeamLabel) rivalNormSet.add(normalizeText(options.rivalTeamLabel));
+
+  const hasSO = clips.some((c) => c.quarter === 'SO');
+  const quarterOrder: QuarterLabel[] = hasSO ? ['Q1', 'Q2', 'Q3', 'Q4', 'SO'] : ['Q1', 'Q2', 'Q3', 'Q4'];
+  const quarterMap = new Map<QuarterLabel, { cat: number; rival: number }>();
+  for (const q of quarterOrder) {
+    quarterMap.set(q, { cat: 0, rival: 0 });
+  }
+
+  const computeSide = (side: 'cat' | 'rival') => {
+    const sideClips = clips.filter(
+      (c) => resolveClipSide(c.team, ownNormSet, rivalNormSet) === side
+    );
+
+    const explicitGoals: VideoClip[] = [];
+    const pcClips: VideoClip[] = [];
+    let circleEntries = 0;
+    let shotsOnGoal = 0;
+    let recoveries = 0;
+
+    for (const c of sideClips) {
+      const normCat = normalizeText(c.category);
+      if (isGoalCategory(normCat)) {
+        explicitGoals.push(c);
+      }
+      if (isPcCategory(normCat)) {
+        pcClips.push(c);
+      }
+      if (/ingreso|area|circle/.test(normCat)) {
+        circleEntries += 1;
+      }
+      if (/tiro|remate|disparo|shot|\bsog\b/.test(normCat)) {
+        shotsOnGoal += 1;
+      }
+      if (/recuperac|\brecup\b|recover|robo|intercepc|quite|steal/.test(normCat)) {
+        recoveries += 1;
+      }
+    }
+
+    // Outcome-only goals (for sheets without separate Gol rows, e.g. Cortos with Resultado = Gol)
+    const allGoals: VideoClip[] = [...explicitGoals];
+    for (const c of sideClips) {
+      const normCat = normalizeText(c.category);
+      if (isGoalCategory(normCat)) continue;
+      if (!isGoalOutcomeText(c.outcome)) continue;
+      const dupNear = explicitGoals.some(
+        (g) => Math.abs(g.timestampSeconds - c.timestampSeconds) <= 20
+      );
+      if (!dupNear) {
+        allGoals.push(c);
+      }
+    }
+
+    for (const g of allGoals) {
+      const qBucket = quarterMap.get(g.quarter);
+      if (qBucket) qBucket[side] += 1;
+    }
+
+    // Match PC goals: descriptor mentions corto/PC OR same-team PC clip within [-15s, +25s]
+    const usedPcIndices = new Set<number>();
+    let pcGoals = 0;
+    for (const g of allGoals) {
+      const ownText = [g.category, g.outcome ?? '', g.note ?? ''].join(' ');
+      if (mentionsPc(ownText)) {
+        pcGoals += 1;
+        continue;
+      }
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      pcClips.forEach((pc, idx) => {
+        if (usedPcIndices.has(idx)) return;
+        const diff = g.timestampSeconds - pc.timestampSeconds;
+        if (diff >= -15 && diff <= 25) {
+          const dist = Math.abs(diff);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = idx;
+          }
+        }
+      });
+      if (bestIdx >= 0) {
+        usedPcIndices.add(bestIdx);
+        pcGoals += 1;
+      }
+    }
+
+    const totalPc = pcClips.length;
+    const convertedPc = Math.min(pcGoals, totalPc);
+
+    return {
+      goals: allGoals.length,
+      circleEntries,
+      shotsOnGoal,
+      penaltyCorners: { converted: convertedPc, total: totalPc },
+      ...(recoveries > 0 ? { recoveries } : {}),
+    };
+  };
+
+  const cat = computeSide('cat');
+  const rival = computeSide('rival');
+
+  const quarters: QuarterScore[] = quarterOrder.map((q) => {
+    const b = quarterMap.get(q) ?? { cat: 0, rival: 0 };
+    return { quarter: q, cat: b.cat, rival: b.rival };
+  });
+
+  const goalCount = cat.goals + rival.goals;
+  const hasAnyStats =
+    goalCount > 0 ||
+    cat.circleEntries > 0 ||
+    rival.circleEntries > 0 ||
+    cat.penaltyCorners.total > 0 ||
+    rival.penaltyCorners.total > 0 ||
+    cat.shotsOnGoal > 0 ||
+    rival.shotsOnGoal > 0 ||
+    (cat.recoveries ?? 0) > 0 ||
+    (rival.recoveries ?? 0) > 0;
+
+  return {
+    score: { cat: cat.goals, rival: rival.goals },
+    quarters,
+    stats: {
+      cat: {
+        circleEntries: cat.circleEntries,
+        shotsOnGoal: cat.shotsOnGoal,
+        penaltyCorners: cat.penaltyCorners,
+        ...(cat.recoveries !== undefined ? { recoveries: cat.recoveries } : {}),
+      },
+      rival: {
+        circleEntries: rival.circleEntries,
+        shotsOnGoal: rival.shotsOnGoal,
+        penaltyCorners: rival.penaltyCorners,
+        ...(rival.recoveries !== undefined ? { recoveries: rival.recoveries } : {}),
+      },
+    },
+    goalCount,
+    hasAnyStats,
+  };
 }

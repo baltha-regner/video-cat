@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ExternalLink,
@@ -38,8 +38,15 @@ export function VideoPlayerPanel({
   const hasPlaylist = Boolean(match.video.youtubePlaylistUrl);
   const [mode, setMode] = useState<PlayerMode>(hasVideo ? 'video' : 'playlist');
 
+  useEffect(() => {
+    if (activeClip && !activeClip.youtubeUrl && hasVideo) {
+      setMode('video');
+    }
+  }, [activeClip, hasVideo]);
+
   const activeSourceUrl = useMemo(() => {
     if (activeClip?.youtubeUrl) return activeClip.youtubeUrl;
+    if (activeClip && match.video.youtubeUrl) return match.video.youtubeUrl;
     if (mode === 'playlist' && match.video.youtubePlaylistUrl) {
       return match.video.youtubePlaylistUrl;
     }

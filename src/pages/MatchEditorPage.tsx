@@ -38,12 +38,14 @@ import {
   translateFirestoreError,
 } from '../services/matchesService';
 import {
+  computeMatchStatsFromClips,
   MAX_IMPORT_CLIPS,
   parseClipsFile,
   reparseExcelSheet,
   reparseTabularClips,
   shiftClipsTimestamps,
   type ClipColumnMapping,
+  type DerivedMatchStats,
   type ParsedClipImport,
 } from '../utils/clipsImporter';
 import { formatPercent, getMatchSeason } from '../utils/stats';
@@ -177,6 +179,7 @@ export function MatchEditorPage() {
   const [bulkShiftSeconds, setBulkShiftSeconds] = useState<number>(0);
   const [confirmClearClips, setConfirmClearClips] = useState<boolean>(false);
   const [showColumnMapper, setShowColumnMapper] = useState<boolean>(false);
+  const [syncStatsOnImport, setSyncStatsOnImport] = useState<boolean>(true);
 
   const [error, setError] = useState<string | null>(null);
   const [debugInfo, setDebugInfo] = useState<string | null>(null);
@@ -452,13 +455,110 @@ export function MatchEditorPage() {
     );
   }, [draft.clips]);
 
+  const teamLabelOptions = useMemo(
+    () => ({
+      ownTeamLabel: APP_CONFIG.clubShort,
+      rivalTeamLabel: draft.opponent.trim() || 'Rival',
+    }),
+    [draft.opponent]
+  );
+
+  const stagedDerivedStats = useMemo(
+    () => computeMatchStatsFromClips(filteredStagedClips, teamLabelOptions),
+    [filteredStagedClips, teamLabelOptions]
+  );
+
+  const loadedDerivedStats = useMemo(
+    () => computeMatchStatsFromClips(draft.clips, teamLabelOptions),
+    [draft.clips, teamLabelOptions]
+  );
+
+  const formatDerivedSummary = (derived: DerivedMatchStats): string => {
+    const qStr = derived.quarters.map((q) => `${q.quarter} ${q.cat}-${q.rival}`).join(' · ');
+    const parts: string[] = [];
+    if (derived.goalCount > 0) {
+      parts.push(
+        `Marcador: ${APP_CONFIG.clubShort} ${derived.score.cat} - ${derived.score.rival} ${teamLabelOptions.rivalTeamLabel} (${qStr})`
+      );
+    }
+    if (derived.stats.cat.penaltyCorners.total > 0 || derived.stats.rival.penaltyCorners.total > 0) {
+      parts.push(
+        `CC: ${derived.stats.cat.penaltyCorners.converted}/${derived.stats.cat.penaltyCorners.total} vs ${derived.stats.rival.penaltyCorners.converted}/${derived.stats.rival.penaltyCorners.total}`
+      );
+    }
+    if (derived.stats.cat.circleEntries > 0 || derived.stats.rival.circleEntries > 0) {
+      parts.push(
+        `Ingresos: ${derived.stats.cat.circleEntries} vs ${derived.stats.rival.circleEntries}`
+      );
+    }
+    if ((derived.stats.cat.recoveries ?? 0) > 0 || (derived.stats.rival.recoveries ?? 0) > 0) {
+      parts.push(
+        `Recup.: ${derived.stats.cat.recoveries ?? 0} vs ${derived.stats.rival.recoveries ?? 0}`
+      );
+    }
+    return parts.join(' · ');
+  };
+
+  const mergeDerivedIntoMatch = (prev: Match, derived: DerivedMatchStats): Partial<Match> => {
+    const nextPatch: Partial<Match> = {};
+    if (derived.goalCount > 0) {
+      nextPatch.score = derived.score;
+      nextPatch.quarters = derived.quarters;
+    }
+    nextPatch.stats = {
+      cat: {
+        ...prev.stats.cat,
+        circleEntries: derived.stats.cat.circleEntries,
+        penaltyCorners: derived.stats.cat.penaltyCorners,
+        shotsOnGoal:
+          derived.stats.cat.shotsOnGoal > 0
+            ? derived.stats.cat.shotsOnGoal
+            : prev.stats.cat.shotsOnGoal,
+        ...(derived.stats.cat.recoveries !== undefined
+          ? { recoveries: derived.stats.cat.recoveries }
+          : {}),
+      },
+      rival: {
+        ...prev.stats.rival,
+        circleEntries: derived.stats.rival.circleEntries,
+        penaltyCorners: derived.stats.rival.penaltyCorners,
+        shotsOnGoal:
+          derived.stats.rival.shotsOnGoal > 0
+            ? derived.stats.rival.shotsOnGoal
+            : prev.stats.rival.shotsOnGoal,
+        ...(derived.stats.rival.recoveries !== undefined
+          ? { recoveries: derived.stats.rival.recoveries }
+          : {}),
+      },
+    };
+    return nextPatch;
+  };
+
+  const handleSyncStatsFromLoadedClips = () => {
+    if (!loadedDerivedStats.hasAnyStats) return;
+    setDraft((prev) => ({
+      ...prev,
+      ...mergeDerivedIntoMatch(prev, loadedDerivedStats),
+    }));
+    setClipFeedback(
+      'Marcador, cuartos y estadísticas actualizados desde los clips. Guardá el partido para confirmar en Firebase.'
+    );
+  };
+
   const applyStagedClips = (mode: 'replace' | 'append') => {
     if (filteredStagedClips.length === 0) return;
     if (mode === 'replace') {
       const next = filteredStagedClips.slice(0, MAX_IMPORT_CLIPS);
-      setDraft((prev) => ({ ...prev, clips: next }));
+      const shouldSyncStats = syncStatsOnImport && stagedDerivedStats.hasAnyStats;
+      setDraft((prev) => ({
+        ...prev,
+        clips: next,
+        ...(shouldSyncStats ? mergeDerivedIntoMatch(prev, stagedDerivedStats) : {}),
+      }));
       setClipFeedback(
-        `Se cargaron ${next.length} clips desde ${stagedImport?.fileName ?? 'archivo'}. Guardá el partido para subirlos a Firebase.`
+        shouldSyncStats
+          ? `Se cargaron ${next.length} clips y se actualizaron marcador, cuartos y estadísticas. Guardá el partido para subirlos a Firebase.`
+          : `Se cargaron ${next.length} clips desde ${stagedImport?.fileName ?? 'archivo'}. Guardá el partido para subirlos a Firebase.`
       );
     } else {
       const combined = [...draft.clips, ...filteredStagedClips].sort(
@@ -1898,6 +1998,26 @@ export function MatchEditorPage() {
                   </div>
                 )}
 
+                {/* Sync Score & Stats Option */}
+                {stagedDerivedStats.hasAnyStats && (
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/8 p-3">
+                    <input
+                      type="checkbox"
+                      checked={syncStatsOnImport}
+                      onChange={(e) => setSyncStatsOnImport(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-[#15803D]"
+                    />
+                    <div className="min-w-0 text-xs">
+                      <span className="block font-bold text-[#1A0B0D]">
+                        Actualizar también marcador, cuartos y estadísticas desde estos eventos
+                      </span>
+                      <span className="mt-0.5 block font-mono-tech text-[10px] text-[#15803D]">
+                        {formatDerivedSummary(stagedDerivedStats)}
+                      </span>
+                    </div>
+                  </label>
+                )}
+
                 {/* Staging Actions */}
                 <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#1A0B0D]/10 pt-3">
                   {draft.clips.length > 0 && (
@@ -1966,6 +2086,28 @@ export function MatchEditorPage() {
                     </div>
                   )}
                 </div>
+
+                {/* Bulk Sync Score & Stats from Loaded Clips */}
+                {loadedDerivedStats.hasAnyStats && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/8 px-3 py-2.5">
+                    <div className="min-w-0 text-[11px]">
+                      <span className="block font-bold text-[#1A0B0D]">
+                        Detectado desde los clips cargados:
+                      </span>
+                      <span className="font-mono-tech text-[10px] text-[#15803D]">
+                        {formatDerivedSummary(loadedDerivedStats)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSyncStatsFromLoadedClips}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#15803D] px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#166534] cursor-pointer"
+                    >
+                      <BarChart3 className="h-3.5 w-3.5" />
+                      Sincronizar marcador, cuartos y stats desde los clips
+                    </button>
+                  </div>
+                )}
 
                 {/* Category summary pills with quick remove */}
                 <div className="flex flex-wrap gap-1.5">

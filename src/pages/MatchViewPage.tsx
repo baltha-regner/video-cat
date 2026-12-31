@@ -21,6 +21,7 @@ import { MatchStatsPanel } from '../components/MatchStatsPanel';
 import { ResultBadge } from '../components/ResultBadge';
 import { VideoPlayerPanel } from '../components/VideoPlayerPanel';
 import { CLIP_CATEGORIES, type AnalystNote, type ClipCategory, type VideoClip } from '../types';
+import { isGoalOutcomeText } from '../utils/clipsImporter';
 import { formatMatchDate, getMatchResult, getMatchSeason } from '../utils/stats';
 import { buildYouTubeWatchUrl, formatSeconds, isPlaceholderUrl } from '../utils/video';
 
@@ -101,6 +102,9 @@ export function MatchViewPage() {
     if (match) {
       for (const clip of match.clips) {
         counts[clip.category] = (counts[clip.category] ?? 0) + 1;
+        if (clip.category !== 'Goles' && isGoalOutcomeText(clip.outcome)) {
+          counts['Goles'] = (counts['Goles'] ?? 0) + 1;
+        }
         quarterSet.add(clip.quarter);
         if (clip.team) teamSet.add(clip.team);
       }
@@ -137,7 +141,12 @@ export function MatchViewPage() {
     if (!match) return [];
     const q = clipSearch.trim().toLowerCase();
     return match.clips.filter((c) => {
-      if (selectedCategory !== 'Todos' && c.category !== selectedCategory) return false;
+      if (selectedCategory !== 'Todos') {
+        const matchesCat =
+          c.category === selectedCategory ||
+          (selectedCategory === 'Goles' && isGoalOutcomeText(c.outcome));
+        if (!matchesCat) return false;
+      }
       if (selectedQuarter !== 'Todos' && c.quarter !== selectedQuarter) return false;
       if (selectedTeam !== 'Todos' && c.team !== selectedTeam) return false;
       if (q) {
